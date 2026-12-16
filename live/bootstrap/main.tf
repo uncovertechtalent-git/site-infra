@@ -39,14 +39,15 @@ resource "aws_iam_openid_connect_provider" "github" {
 module "terraform_ci_roles" {
   source = "../../modules/terraform-ci-roles"
 
-  oidc_provider_arn    = aws_iam_openid_connect_provider.github.arn
-  github_repository    = var.github_repository
-  github_owner_id      = var.github_owner_id
-  github_repository_id = var.github_repository_id
-  apply_environment    = var.apply_environment
-  state_bucket_name    = module.state_bucket.bucket_name
-  managed_bucket_names = concat([var.log_bucket_name], [for s in values(var.sites) : s.bucket_name])
-  hosted_zone_ids      = distinct([for s in values(var.sites) : s.zone_id])
+  oidc_provider_arn      = aws_iam_openid_connect_provider.github.arn
+  github_repository      = var.github_repository
+  github_owner_id        = var.github_owner_id
+  github_repository_id   = var.github_repository_id
+  apply_environment      = var.apply_environment
+  state_bucket_name      = module.state_bucket.bucket_name
+  managed_bucket_names   = concat([var.log_bucket_name], [for s in values(var.sites) : s.bucket_name])
+  hosted_zone_ids        = distinct([for s in values(var.sites) : s.zone_id])
+  read_only_bucket_names = compact([var.house_backup_bucket_name])
 }
 
 module "deploy_role" {
@@ -92,6 +93,14 @@ module "data_role" {
   allow_read           = true
   allow_invalidation   = false
   sign_key_arn         = try(module.manifest_key[each.key].key_arn, null)
+}
+
+# Off-site copy of the house backups. Nothing exists until the bucket name is set in tfvars.
+module "house_backup" {
+  source = "../../modules/house-backup"
+  count  = var.house_backup_bucket_name == null ? 0 : 1
+
+  bucket_name = var.house_backup_bucket_name
 }
 
 module "log_reader" {
