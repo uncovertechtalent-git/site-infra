@@ -55,7 +55,7 @@ locals {
         Sid      = "ReadBuckets"
         Effect   = "Allow"
         Action   = concat(local.bucket_read_actions, ["s3:ListBucket"])
-        Resource = concat(local.bucket_arns, [local.state_bucket_arn])
+        Resource = concat(local.bucket_arns, [local.state_bucket_arn], [for b in var.read_only_bucket_names : "arn:${local.partition}:s3:::${b}"])
       },
       {
         Sid    = "ReadServices"

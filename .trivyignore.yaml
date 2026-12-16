@@ -6,6 +6,7 @@ misconfigurations:
       - "modules/state-bucket/main.tf"
       - "modules/log-bucket/main.tf"
       - "modules/static-site/main.tf"
+      - "modules/house-backup/main.tf"
     statement: >-
       SSE-S3 (AES256) encrypts every object at rest. A customer managed KMS key
       would add a second access check, but access is already limited by the
@@ -16,6 +17,7 @@ misconfigurations:
       - "modules/state-bucket/main.tf"
       - "modules/log-bucket/main.tf"
       - "modules/static-site/main.tf"
+      - "modules/house-backup/main.tf"
     statement: >-
       No S3 server access logging. Reads of the site bucket arrive only through
       CloudFront, whose access logs are on. Logging the log bucket into itself
@@ -28,3 +30,9 @@ misconfigurations:
       No WAF. The origin is a private bucket of static files: no forms, no
       origin compute, no login. AWS Shield Standard covers every distribution
       at no charge. Revisit if the site gains a dynamic origin.
+  - id: AWS-0143
+    paths:
+      - "modules/house-backup/main.tf"
+    statement: >-
+      The policy sits on the one user it is for: a group of one device adds
+      nothing.

@@ -103,3 +103,9 @@ variable "sites" {
     error_message = "sign_manifest needs data_prefix: the data role is the one that signs."
   }
 }
+
+variable "house_backup_bucket_name" {
+  description = "Name of the off-site backup bucket for the house NAS. Null creates nothing. Set in local tfvars."
+  type        = string
+  default     = null
+}

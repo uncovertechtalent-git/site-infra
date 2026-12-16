@@ -32,3 +32,8 @@ output "data_role_arns" {
   description = "Per site with a data prefix: repository secret AWS_DATA_ROLE_ARN of the site repository."
   value       = { for site, m in module.data_role : site => m.role_arn }
 }
+
+output "house_backup" {
+  description = "Bucket and IAM user the NAS backs up to; create the access key for the user in the console."
+  value       = one(module.house_backup[*])
+}

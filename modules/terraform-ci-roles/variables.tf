@@ -74,3 +74,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "read_only_bucket_names" {
+  description = "Buckets the plan role reads and the apply role does not touch: resources of the bootstrap stack."
+  type        = list(string)
+  default     = []
+}
