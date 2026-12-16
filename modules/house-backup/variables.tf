@@ -1,5 +1,5 @@
 variable "bucket_name" {
-  description = "Name of the backup bucket. Set in local tfvars."
+  description = "Name of the backup bucket. Set in tfvars and pushed with tf.sh push-vars."
   type        = string
 }
 
@@ -12,5 +12,5 @@ variable "user_name" {
 variable "noncurrent_version_days" {
   description = "Days a replaced or deleted object version stays recoverable."
   type        = number
-  default     = 30
+  default     = 90
 }

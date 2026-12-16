@@ -105,7 +105,7 @@ variable "sites" {
 }
 
 variable "house_backup_bucket_name" {
-  description = "Name of the off-site backup bucket for the house NAS. Null creates nothing. Set in local tfvars."
+  description = "Name of the off-site backup bucket for the house NAS. Null creates nothing. Set in local tfvars and push them (tf.sh bootstrap push-vars) before applying: CI plans with the pushed copy."
   type        = string
   default     = null
 }
