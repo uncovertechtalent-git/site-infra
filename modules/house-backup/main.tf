@@ -1,7 +1,8 @@
 # Off-site copy of the house backups: a private bucket and one IAM user for the
 # NAS (Synology Hyper Backup, client-side encrypted before upload). The user may
 # read, write and delete current objects and nothing else: it cannot delete old
-# versions or change the bucket, so a stolen key cannot destroy the history.
+# versions or change the bucket: what a stolen key deletes or overwrites stays
+# recoverable for var.noncurrent_version_days, and is gone after that.
 # No access key here: it would land in the state. The operator creates it in the
 # console and types it into the NAS.
 
@@ -101,16 +102,17 @@ resource "aws_iam_user_policy" "nas" {
     Version = "2012-10-17"
     Statement = [
       {
-        # Hyper Backup lists the account's buckets to offer a choice.
+        # Hyper Backup offers the account's buckets as a choice, so the key sees
+        # every bucket name in the account (names only, no access to them).
         Sid      = "ListBucketNames"
         Effect   = "Allow"
-        Action   = ["s3:ListAllMyBuckets", "s3:GetBucketLocation"]
+        Action   = "s3:ListAllMyBuckets"
         Resource = "arn:${data.aws_partition.current.partition}:s3:::*"
       },
       {
         Sid      = "ListTheBackupBucket"
         Effect   = "Allow"
-        Action   = ["s3:ListBucket", "s3:ListBucketMultipartUploads"]
+        Action   = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
         Resource = aws_s3_bucket.this.arn
       },
       {

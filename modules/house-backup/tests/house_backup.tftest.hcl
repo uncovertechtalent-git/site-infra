@@ -22,7 +22,7 @@ run "the_nas_user_cannot_destroy_history" {
   assert {
     condition = alltrue([
       for s in jsondecode(aws_iam_user_policy.nas.policy).Statement :
-      alltrue([for a in s.Action : !contains(["s3:*", "s3:DeleteObjectVersion", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket", "s3:PutBucketPolicy"], a)])
+      alltrue([for a in flatten([s.Action]) : !contains(["s3:*", "s3:DeleteObjectVersion", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket", "s3:PutBucketPolicy"], a)])
     ])
     error_message = "The NAS key must not delete versions or change the bucket."
   }
