@@ -1,6 +1,6 @@
 # systemd user unit: ship new CloudFront access logs to Loki.
 # Install: README, "Access logs and privacy". Settings: ~/.config/site-infra/site-traffic.env
-# (LOG_BUCKET, AWS_PROFILE of the read-only reader role, LOKI_URL).
+# (LOG_BUCKET, AWS_PROFILE of the read-only reader role, LOKI_URL; optional OWNER_AGENT, OWNER_COUNTRY).
 [Unit]
 Description=Ship CloudFront access logs to Loki (site traffic)
 After=network-online.target
@@ -9,6 +9,10 @@ After=network-online.target
 Type=oneshot
 EnvironmentFile=%h/.config/site-infra/site-traffic.env
 ExecStart=/usr/bin/python3 %h/code/site-infra/stats/cloudfront_to_loki.py
+# Second pass over the logs the first one mirrored: readers, robots and scanners (README, "Who reads").
+# ExecStopPost runs also when the first pass failed on a single file, and leaves the unit marked failed then. If the
+# mirror itself failed, the second pass stops at the time of the last good one.
+ExecStopPost=/usr/bin/python3 %h/code/site-infra/stats/site_visits.py
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes

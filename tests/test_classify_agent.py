@@ -23,6 +23,7 @@ class ClassifyAgent(unittest.TestCase):
         self.assertEqual(shipper.classify_agent("site-infra-parity/1"), ("bot", "site-infra-parity"))
         self.assertEqual(shipper.classify_agent("name-count/1.0%20(site%20owner%20audit)"), ("bot", "name-count"))
         self.assertEqual(shipper.classify_agent("house-portal/0.1"), ("bot", "house-portal"))
+        self.assertEqual(shipper.classify_agent("cto-powersuit-vault-reference-pack/0.4.0"), ("bot", "vault-reference-pack"))
 
     def test_google_fetchers_without_bot_word(self):
         self.assertEqual(shipper.classify_agent("Mozilla/5.0%20(Linux;%20Android%206.0.1;%20Nexus%205X%20Build/MMB29P)"
@@ -34,6 +35,9 @@ class ClassifyAgent(unittest.TestCase):
         self.assertEqual(shipper.classify_agent("Mozilla/5.0%20AppleWebKit/537.36%20(KHTML,%20like%20Gecko;"
                                                 "%20compatible;%20ChatGPT-User/1.0;%20+https://openai.com/bot"),
                          ("bot", "ChatGPT-User"))
+        self.assertEqual(shipper.classify_agent("Mozilla/5.0%20(Windows%20NT%2010.0)%20Chrome/145.0.0.0%20(compatible;"
+                                                "%20meta-webindexer/1.1%20(+https://developers.facebook.com/docs/"),
+                         ("bot", "meta-webindexer"))
         self.assertEqual(shipper.classify_agent("LinkedInBot/1.0%20(compatible;%20Mozilla/5.0)"), ("bot", "LinkedInBot"))
         self.assertEqual(shipper.classify_agent("Mozilla/5.0%20(Macintosh;%20Intel%20Mac%20OS%20X%2010_15_7)"
                                                 "%20AppleWebKit/537.36%20(KHTML,%20like%20Gecko)%20Chrome/131.0"),

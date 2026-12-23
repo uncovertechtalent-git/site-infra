@@ -91,6 +91,7 @@ docs/
   chaintraveler.app.md  bring-up runbook of the second site, with its two publisher roles
 stats/
   cloudfront_to_loki.py  access logs -> Loki, without IP addresses or User-Agent strings
+  site_visits.py         second pass: which page views are readers, robots or scanners
   site-traffic.*         systemd user timer that runs it every 5 minutes
 ```
 
@@ -132,6 +133,22 @@ CloudFront standard logging (v2) delivers gzipped JSON lines to the log bucket, 
 
 `stats/cloudfront_to_loki.py` turns the logs into visit statistics. A systemd user timer on the operator host runs it every 5 minutes: it mirrors the log prefix with the read-only reader role, and pushes one Loki line per request to the stream `{job="site-traffic", site, agent}`. Each line keeps the path, status, page or asset, browser or bot (with the bot's name), country, referrer host and cache result. A browser page view also carries `rendered`: whether the same client (User-Agent and country) fetched a stylesheet, script or font within 30 minutes before or a minute after it. Scripts that send a browser User-Agent fetch HTML only, and on machinebehavior.io they made three quarters of the browser page views (30 days to 2026-11-24). To match the two, the job keeps a hash of site, User-Agent and country with recent fetch times for up to 90 minutes in `renderers.json` next to its state. The User-Agent string and the full referrer URL stay in the raw logs only, so Loki never sees them. The Grafana dashboard "Site traffic" counts page views, top pages, countries, referrers, crawlers and status codes.
 
+### Who reads
+
+`rendered` turned out to be too generous: crawlers that run a page's stylesheets and scripts pass it, and on machinebehavior.io only about one in ten "rendered" page views between 25 November and 23 December 2026 was clearly a person reading. `stats/site_visits.py` runs right after the shipper and sorts every browser page view by what the same client (User-Agent and country) did in the 30 minutes before and after it:
+
+| `visitor` | Rule, first match wins |
+|---|---|
+| `owner` | The owner's own browser: `OWNER_AGENT` (a regex) and `OWNER_COUNTRY` in the env file |
+| `scanner` | Asked for three or more things that do not exist, such as `/.env` |
+| `robot` | Fetched no web font, or opened three or more different pages less than two seconds apart |
+| `reader` | Fetched fonts, and came from a link on another site |
+| `possible` | Fetched fonts, but uses a Chrome more than 12 versions behind the newest one in use |
+| `reader` | Fetched fonts, and opened several different pages |
+| `possible` | Fetched fonts, but opened one page without a referrer |
+
+It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit), `why`, and a short request id. The Grafana dashboard "Site audience" shows them. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. A page the browser already had (304) counts as a page view here, unlike in `site-traffic`. A site that serves no web fonts, such as chaintraveler.app, cannot be sorted this way and gets no lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, a headless browser that loads the fonts passes as a person, and a person who opens three links at once in background tabs passes as a robot. The rule needs fonts to be cached for less than half an hour (`scripts/deploy-site.sh` sets 10 minutes): with a longer lifetime, returning readers would stop fetching them.
+
 Install on the operator host:
 
 ```bash
@@ -141,6 +158,7 @@ role_arn = <log_reader_role_arn output of the bootstrap stack>
 source_profile = default
 EOF
 printf 'LOG_BUCKET=<log bucket>\nAWS_PROFILE=site-logs-reader\nLOKI_URL=http://localhost:3100\n' > ~/.config/site-infra/site-traffic.env
+# Optional, or your own visits count as readers: OWNER_AGENT='<regex on your User-Agent>' and OWNER_COUNTRY=<two letters>
 mkdir -p ~/.config/systemd/user
 ln -sf ~/code/site-infra/stats/site-traffic.service ~/code/site-infra/stats/site-traffic.timer ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now site-traffic.timer
