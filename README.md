@@ -91,6 +91,7 @@ docs/
   chaintraveler.app.md  bring-up runbook of the second site, with its two publisher roles
 stats/
   cloudfront_to_loki.py  access logs -> Loki, without IP addresses or User-Agent strings
+  site_visits.py         second pass: which page views are readers, robots or scanners
   site-traffic.*         systemd user timer that runs it every 5 minutes
 ```
 
@@ -131,6 +132,20 @@ Rollback from stage 2: `dns_target = "github_pages"`. The apex records are the s
 CloudFront standard logging (v2) delivers gzipped JSON lines to the log bucket, one prefix per site. The recorded fields are listed in `modules/static-site/variables.tf` (`log_record_fields`). The viewer IP address, port, `X-Forwarded-For`, cookies and the query string are never recorded; a variable validation refuses them and a test checks the default. CloudFront reports the country itself (`c-country`), so no IP address is needed for the country count. Raw logs expire after 30 days.
 
 `stats/cloudfront_to_loki.py` turns the logs into visit statistics. A systemd user timer on the operator host runs it every 5 minutes: it mirrors the log prefix with the read-only reader role, and pushes one Loki line per request to the stream `{job="site-traffic", site, agent}`. Each line keeps the path, status, page or asset, browser or bot (with the bot's name), country, referrer host and cache result. A browser page view also carries `rendered`: whether the same client (User-Agent and country) fetched a stylesheet, script or font within 30 minutes before or a minute after it. Scripts that send a browser User-Agent fetch HTML only, and on machinebehavior.io they made three quarters of the browser page views (30 days to 2026-11-24). To match the two, the job keeps a hash of site, User-Agent and country with recent fetch times for up to 90 minutes in `renderers.json` next to its state. The User-Agent string and the full referrer URL stay in the raw logs only, so Loki never sees them. The Grafana dashboard "Site traffic" counts page views, top pages, countries, referrers, crawlers and status codes.
+
+### Who reads
+
+`rendered` turned out to be too generous: crawlers that run a page's stylesheets and scripts pass it, and on machinebehavior.io only about one in ten "rendered" page views between 25 November and 23 December 2026 was clearly a person reading. `stats/site_visits.py` runs right after the shipper and sorts every browser page view by what the same client (User-Agent and country) did in the 30 minutes before and after it:
+
+| `visitor` | Rule, first match wins |
+|---|---|
+| `owner` | The owner's own browser: `OWNER_AGENT` (a regex) and `OWNER_COUNTRY` in the env file |
+| `scanner` | Asked for three or more things that do not exist, such as `/.env` |
+| `robot` | Fetched no web font, or opened three or more pages less than two seconds apart |
+| `reader` | Fetched fonts, and came from a link on another site or opened several pages |
+| `possible` | Fetched fonts, but opened one page without a referrer, or uses an outdated Chrome |
+
+It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit) and `why`. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, and a headless browser that loads the fonts passes as a person.
 
 Install on the operator host:
 

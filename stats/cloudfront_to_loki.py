@@ -59,6 +59,7 @@ NAMED_BOTS = [
     "anthropic-ai", "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended",
     "Bytespider", "CCBot", "Amazonbot", "meta-externalagent", "meta-externalfetcher",
     "MistralAI-User", "cohere-ai", "DuckAssistBot", "YouBot", "Diffbot",
+    "meta-webindexer", "AzureAI-SearchBot", "ExaSearchBot", "KeenableBot", "ShapBot",
     # Search engines and link previews.
     "Googlebot", "GoogleOther", "Google-InspectionTool", "bingbot", "Applebot", "DuckDuckBot", "YandexBot", "Baiduspider", "SeznamBot",
     "facebookexternalhit", "LinkedInBot", "Twitterbot", "Slackbot", "Discordbot", "TelegramBot",
@@ -67,8 +68,8 @@ NAMED_BOTS = [
     "AhrefsBot", "SemrushBot", "MJ12bot", "DotBot",
 ]
 # Our own clients, as (name, User-Agent token): the parity check, the /map/ graph crawler in the
-# machinebehavior.io deploy, the home server's deploy exporter, the site owner's name-count audit and the
-# house portal. Named so dashboards can leave them
+# machinebehavior.io deploy, the home server's deploy exporter, the site owner's name-count audit, the
+# house portal and the CTO powersuit's reference pack builder. Named so dashboards can leave them
 # out; unnamed, the crawler counted as "other" and the exporter (no bot word in its User-Agent) as human.
 OWN_AGENTS = [
     ("site-infra-parity", "site-infra-parity"),
@@ -76,6 +77,7 @@ OWN_AGENTS = [
     ("deploy-exporter", "deploy-exporter"),
     ("name-count", "name-count/"),
     ("house-portal", "house-portal/"),
+    ("vault-reference-pack", "vault-reference-pack/"),
 ]
 NAMED = [(name, name.lower()) for name in NAMED_BOTS] + OWN_AGENTS
 GENERIC_BOT = re.compile(
