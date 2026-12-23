@@ -42,7 +42,7 @@ MIN_PACE = 2.0        # median seconds between pages; below it nobody is reading
 STALE_CHROME = 12     # Chrome versions behind the newest one in use
 SPREAD = 3            # countries a Chrome version must be seen in to count as in use (one robot can claim any version)
 STATE_FILE = shipper.STATE_DIR / "visits.json"
-OWNER_AGENT = os.environ.get("OWNER_AGENT", "")      # regex on the User-Agent; private, set in the env file
+OWNER_AGENT = re.compile(os.environ.get("OWNER_AGENT") or r"(?!)")  # on the User-Agent; private, set in the env file
 OWNER_COUNTRY = os.environ.get("OWNER_COUNTRY", "")
 
 FONTS = (".woff2", ".woff")
@@ -103,7 +103,7 @@ def index_clients(records, site):
             if referrer_of(r, site) not in ("direct", "internal"):
                 c.outside.append(t)
         elif what == "error":
-            if not HARMLESS_MISS.search(path):
+            if str(r.get("sc-status")) in ("403", "404", "410") and not HARMLESS_MISS.search(path):
                 c.misses.append(t)
         elif path.lower().endswith(FONTS):
             c.fonts.append(t)
@@ -115,24 +115,25 @@ def judge(record, client, newest_chrome):
     """(visitor, why) for one page view."""
     t = at(record)
     start, end = t - WINDOW, t + WINDOW
-    if (OWNER_AGENT and record.get("c-country") == OWNER_COUNTRY
-            and re.search(OWNER_AGENT, urllib.parse.unquote(record.get("cs(User-Agent)") or ""))):
+    if (record.get("c-country") == OWNER_COUNTRY
+            and OWNER_AGENT.search(urllib.parse.unquote(record.get("cs(User-Agent)") or ""))):
         return "owner", "own browser"
     if len(within(client.misses, start, end)) >= PROBES:
         return "scanner", "asks for missing files"
     if not within(client.fonts, start, end):
         return "robot", "no fonts"
     pages = within(client.pages, start, end)
+    first = bisect.bisect_left(client.pages, start)
+    paths = set(client.paths[first:first + len(pages)])
     gaps = sorted(b - a for a, b in zip(pages, pages[1:]))
-    if len(gaps) > 1 and gaps[len(gaps) // 2] < MIN_PACE:  # one short gap is a reload
+    if len(paths) > 2 and gaps[len(gaps) // 2] < MIN_PACE:  # reloading one page is not fast reading
         return "robot", "too fast"
     if within(client.outside, start, end):
         return "reader", "outside link"
     version = chrome_version(record)
     if version and version < newest_chrome - STALE_CHROME:
         return "possible", "outdated browser"
-    first = bisect.bisect_left(client.pages, start)
-    if len(set(client.paths[first:first + len(pages)])) > 1:
+    if len(paths) > 1:
         return "reader", "several pages"
     return "possible", "one page, no referrer"
 
@@ -195,21 +196,28 @@ def push(site, visitor, values):
 
 
 def main():
-    now = time.time()
+    if not shipper.MIRRORED.exists():
+        print("no logs mirrored yet", file=sys.stderr)
+        return 1
+    now, mirrored = time.time(), shipper.MIRRORED.stat().st_mtime  # judge no period whose logs are not here yet
     done = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
-    until, failed = now - SETTLE - WINDOW, 0
+    until, failed = mirrored - SETTLE - WINDOW, 0
     for site_dir in sorted(p for p in shipper.RAW_DIR.iterdir() if p.is_dir()):
         site = site_dir.name
         floor = now - shipper.MAX_AGE  # Loki refuses older lines
         since, late = max(done.get(site, 0), floor), 0
         records, broken = read_records(site_dir, floor - 86400)
         failed += broken
-        streams = collections.defaultdict(list)
+        streams, older = collections.defaultdict(list), collections.defaultdict(list)
         for visitor, t, line in visits(records, site, since, until):
-            if t < floor:
-                continue
-            late += t < since
-            streams[visitor].append([str(int(t * 1e9)), line])
+            if t >= floor:
+                late += t < since
+                (streams if t >= since else older)[visitor].append([str(int(t * 1e9)), line])
+        for visitor, values in older.items():
+            try:
+                push(site, visitor, sorted(values))
+            except Exception as exc:  # Loki refuses lines an hour or more behind the stream; repeating would not help
+                print(f"late lines refused for {site}: {exc}", file=sys.stderr)
         try:
             for visitor, values in streams.items():
                 values.sort()
@@ -219,7 +227,7 @@ def main():
             failed += 1
             print(f"failed {site}: {exc}", file=sys.stderr)
             continue
-        done[site] = until
+        done[site] = max(done.get(site, 0), until)
         print(site, {v: len(x) for v, x in sorted(streams.items())}, f"late {late}")
     tmp = STATE_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(done, sort_keys=True))

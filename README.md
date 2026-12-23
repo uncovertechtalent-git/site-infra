@@ -141,13 +141,13 @@ CloudFront standard logging (v2) delivers gzipped JSON lines to the log bucket, 
 |---|---|
 | `owner` | The owner's own browser: `OWNER_AGENT` (a regex) and `OWNER_COUNTRY` in the env file |
 | `scanner` | Asked for three or more things that do not exist, such as `/.env` |
-| `robot` | Fetched no web font, or opened three or more pages less than two seconds apart |
+| `robot` | Fetched no web font, or opened three or more different pages less than two seconds apart |
 | `reader` | Fetched fonts, and came from a link on another site |
 | `possible` | Fetched fonts, but uses a Chrome more than 12 versions behind the newest one in use |
 | `reader` | Fetched fonts, and opened several different pages |
 | `possible` | Fetched fonts, but opened one page without a referrer |
 
-It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit) and `why`. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. A page the browser already had (304) counts as a page view here, unlike in `site-traffic`. A site that serves no web fonts, such as chaintraveler.app, cannot be sorted this way and gets no lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, and a headless browser that loads the fonts passes as a person.
+It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit), `why`, and a short request id. The Grafana dashboard "Site audience" shows them. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. A page the browser already had (304) counts as a page view here, unlike in `site-traffic`. A site that serves no web fonts, such as chaintraveler.app, cannot be sorted this way and gets no lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, a headless browser that loads the fonts passes as a person, and a person who opens three links at once in background tabs passes as a robot. The rule needs fonts to be cached for less than half an hour (`scripts/deploy-site.sh` sets 10 minutes): with a longer lifetime, returning readers would stop fetching them.
 
 Install on the operator host:
 

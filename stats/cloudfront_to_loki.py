@@ -40,6 +40,7 @@ LOKI_URL = os.environ.get("LOKI_URL", "http://localhost:3100")
 STATE_DIR = pathlib.Path(os.environ.get("STATE_DIR", "~/.local/state/site-traffic")).expanduser()
 RAW_DIR = STATE_DIR / "raw"
 STATE_FILE = STATE_DIR / "shipped.json"
+MIRRORED = STATE_DIR / "mirrored"  # its time is the start of the last sync that worked; site_visits.py judges up to there
 # Hashed (site, User-Agent, country) -> stylesheet/script/font fetch times of the last RENDER_BEFORE seconds,
 # carried between runs so a page served while the browser still caches the stylesheet counts as rendered.
 RENDER_FILE = STATE_DIR / "renderers.json"
@@ -231,7 +232,10 @@ def sync_command(now):
 
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    subprocess.run(sync_command(time.time()), check=True)
+    started = time.time()
+    subprocess.run(sync_command(started), check=True)
+    MIRRORED.touch()
+    os.utime(MIRRORED, (started, started))
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     renderers = json.loads(RENDER_FILE.read_text()) if RENDER_FILE.exists() else {}
     now = time.time()

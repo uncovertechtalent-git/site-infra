@@ -4,6 +4,7 @@ Run: python3 -m unittest discover -s tests
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -55,6 +56,9 @@ class Judge(unittest.TestCase):
     def test_a_reload_is_neither_a_second_page_nor_a_robot(self):
         self.assertEqual(classes(req("/a/", "10:00:00"), FONT, req("/a/", "10:00:01")), ["possible", "possible"])
 
+    def test_quick_reloads_of_one_page_are_not_too_fast(self):
+        self.assertEqual(classes(FONT, *[req("/a/", f"10:00:0{i}") for i in range(4)]), ["possible"] * 4)
+
     def test_no_fonts_is_a_robot_even_when_it_clicks_around(self):
         self.assertEqual(classes(req("/a/", "10:00:00"), req("/s.css", "10:00:01", ctype="text/css"),
                                  req("/b/", "10:03:00", referrer="https://example.org/a/"),
@@ -91,6 +95,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(classes(req("/", "10:00:00"), FONT, *probes), ["scanner"])
         self.assertEqual(classes(req("/", "10:00:00"), FONT, *probes[:2]), ["possible"])
 
+    def test_a_server_fault_does_not_make_a_scanner(self):
+        faults = [req(f"/{i}/", "10:01:00", status="503") for i in range(5)]
+        self.assertEqual(classes(req("/", "10:00:00"), FONT, *faults), ["possible"])
+
     def test_icons_and_source_maps_do_not_make_a_scanner(self):
         misses = [req(p, "10:01:00", status="404") for p in ("/favicon.ico", "/bar.js.map", "/apple-touch-icon.png", "/x.css.map")]
         self.assertEqual(classes(req("/", "10:00:00"), FONT, *misses), ["possible"])
@@ -100,7 +108,7 @@ class Judge(unittest.TestCase):
         self.assertEqual((v, line["referrer"]), ("possible", "internal"))
 
     def test_owner(self):
-        with mock.patch.multiple(sv, OWNER_AGENT="Linux.*Firefox", OWNER_COUNTRY="NL"):
+        with mock.patch.multiple(sv, OWNER_AGENT=re.compile("Linux.*Firefox"), OWNER_COUNTRY="NL"):
             self.assertEqual(classes(FONT, req("/a/", "10:00:00"), req("/a/", "10:00:00", country="US")), ["owner", "robot"])
 
 
@@ -142,27 +150,56 @@ class Run(unittest.TestCase):
             bad = pathlib.Path(tmp) / "raw" / SITE / "bad.gz"
             bad.parent.mkdir(parents=True)
             bad.write_bytes(b"not gzip")
-            os.utime(bad, (sv.shipper.epoch_of(FONT),) * 2)
+            self.touch(bad, "10:05:00")
             push = mock.Mock()
-            with mock.patch("sys.stderr"):
-                self.assertEqual(self.run_main(tmp, push), 1)
+            self.assertEqual(self.run_main(tmp, push), 1)
             self.assertEqual([c.args[1] for c in push.call_args_list], ["possible"])  # the good file still ships
 
     def test_no_user_agent_in_the_line(self):
         self.assertNotIn("Firefox", json.dumps(judged(req("/a/", "10:00:00"), FONT)))
 
-    def run_main(self, tmp, push):
+    def run_main(self, tmp, push, clock="12:00:00", mirrored="12:00:00"):
         import gzip
         raw = pathlib.Path(tmp) / "raw" / SITE
         raw.mkdir(parents=True, exist_ok=True)
         with gzip.open(raw / "a.gz", "wt") as fh:
             fh.writelines(json.dumps(r) + "\n" for r in (req("/a/", "10:00:00"), FONT))
-        delivered = sv.shipper.epoch_of(FONT) + 300
-        os.utime(raw / "a.gz", (delivered, delivered))
-        now = sv.shipper.epoch_of(req("/", "12:00:00"))
-        with mock.patch.object(sv.shipper, "RAW_DIR", raw.parent), mock.patch.object(sv, "STATE_FILE", pathlib.Path(tmp) / "visits.json"), \
-                mock.patch.object(sv.time, "time", return_value=now), mock.patch.object(sv, "push", push), mock.patch("builtins.print"):
+        self.touch(raw / "a.gz", "10:05:00")
+        mark = pathlib.Path(tmp) / "mirrored"
+        mark.touch()
+        self.touch(mark, mirrored)
+        with mock.patch.multiple(sv.shipper, RAW_DIR=raw.parent, MIRRORED=mark), \
+                mock.patch.object(sv, "STATE_FILE", pathlib.Path(tmp) / "visits.json"), mock.patch("sys.stderr"), \
+                mock.patch.object(sv.time, "time", return_value=sv.at(req("/", clock))), mock.patch.object(sv, "push", push), \
+                mock.patch("builtins.print"):
             return sv.main()
+
+    @staticmethod
+    def touch(path, clock):
+        os.utime(path, (sv.at(req("/", clock)),) * 2)
+
+    def test_nothing_is_judged_past_the_last_good_mirror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            push = mock.Mock()
+            self.run_main(tmp, push, mirrored="10:49:00")  # the window of 10:00 closes at 10:30, settled at 10:50
+            push.assert_not_called()
+            self.run_main(tmp, push, mirrored="10:51:00")
+            push.assert_called_once()
+
+    def test_a_refused_late_line_does_not_hold_the_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = pathlib.Path(tmp) / "visits.json"
+            state.write_text(json.dumps({SITE: sv.at(req("/", "10:01:00"))}))
+            late = pathlib.Path(tmp) / "raw" / SITE / "late.gz"
+            late.parent.mkdir(parents=True)
+            import gzip
+            with gzip.open(late, "wt") as fh:
+                fh.write(json.dumps(req("/late/", "09:59:00")) + "\n")
+            self.touch(late, "11:55:00")
+            push = mock.Mock(side_effect=OSError("entry too far behind"))
+            self.assertEqual(self.run_main(tmp, push), 0)
+            push.assert_called_once()
+            self.assertGreater(json.loads(state.read_text())[SITE], sv.at(req("/", "11:00:00")))
 
     def test_a_failed_push_is_repeated_and_a_done_one_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:

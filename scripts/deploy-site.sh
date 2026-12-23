@@ -17,6 +17,7 @@ fi
 src="${1%/}" bucket="$2" distribution="$3"
 [ -f "$src/index.html" ] || { echo "no index.html in $src" >&2; exit 2; }
 
+# stats/site_visits.py tells readers from robots by their font fetches and needs this below half an hour.
 cache_control="max-age=600"
 exclude=(--exclude ".git/*" --exclude ".github/*" --exclude "CNAME" --exclude ".nojekyll")
 
