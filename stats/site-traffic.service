@@ -10,6 +10,7 @@ Type=oneshot
 EnvironmentFile=%h/.config/site-infra/site-traffic.env
 ExecStart=/usr/bin/python3 %h/code/site-infra/stats/cloudfront_to_loki.py
 # Second pass over the logs the first one mirrored: readers, robots and scanners (README, "Who reads").
+# Runs only when the first one succeeded, so it never judges a period whose logs are missing.
 ExecStart=/usr/bin/python3 %h/code/site-infra/stats/site_visits.py
 Nice=10
 NoNewPrivileges=yes

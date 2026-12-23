@@ -57,7 +57,8 @@ class Judge(unittest.TestCase):
 
     def test_no_fonts_is_a_robot_even_when_it_clicks_around(self):
         self.assertEqual(classes(req("/a/", "10:00:00"), req("/s.css", "10:00:01", ctype="text/css"),
-                                 req("/b/", "10:03:00", referrer="https://example.org/a/")), ["robot", "robot"])
+                                 req("/b/", "10:03:00", referrer="https://example.org/a/"),
+                                 req("/x.woff2", "10:00:00", country="US")), ["robot", "robot"])
 
     def test_another_clients_font_does_not_count(self):
         self.assertEqual(classes(req("/a/", "10:00:00", country="US"), FONT), ["robot"])
@@ -65,6 +66,21 @@ class Judge(unittest.TestCase):
     def test_fonts_outside_the_window_do_not_count(self):
         self.assertEqual(classes(req("/a/", "10:30:01"), FONT), ["possible"])
         self.assertEqual(classes(req("/a/", "10:30:02"), FONT), ["robot"])
+
+    def test_a_redirect_before_the_page_does_not_hide_the_visit(self):
+        got = judged(req("/a", "09:59:57", status="301", ctype="-"), req("/a/", "10:00:00"), FONT)
+        self.assertEqual([line["first"] for _, line in got], [True])
+
+    def test_one_first_page_when_two_share_a_second(self):
+        got = judged(req("/a/", "10:00:00"), req("/b/", "10:00:00"), FONT)
+        self.assertEqual([line["first"] for _, line in got], [True, False])
+
+    def test_a_cached_page_and_font_count(self):
+        cached = [req("/b/", "10:02:00", status="304", ctype="-"), req("/x.woff2", "10:02:01", status="304")]
+        self.assertEqual(classes(req("/a/", "10:00:00"), *cached), ["reader", "reader"])
+
+    def test_a_site_without_fonts_is_not_sorted(self):
+        self.assertEqual(classes(req("/a/", "10:00:00"), req("/s.css", "10:00:01", ctype="text/css")), [])
 
     def test_too_fast_is_a_robot(self):
         self.assertEqual(classes(FONT, *[req(f"/{i}/", f"10:00:0{i}") for i in range(3)]), ["robot"] * 3)
@@ -85,7 +101,7 @@ class Judge(unittest.TestCase):
 
     def test_owner(self):
         with mock.patch.multiple(sv, OWNER_AGENT="Linux.*Firefox", OWNER_COUNTRY="NL"):
-            self.assertEqual(classes(req("/a/", "10:00:00"), req("/a/", "10:00:00", country="US")), ["owner", "robot"])
+            self.assertEqual(classes(FONT, req("/a/", "10:00:00"), req("/a/", "10:00:00", country="US")), ["owner", "robot"])
 
 
 class OutdatedChrome(unittest.TestCase):
@@ -114,6 +130,24 @@ class Run(unittest.TestCase):
         self.assertEqual([v for v, _ in judged(*records, since=cut)], ["reader"])  # /a/ still counts as a page of the visit
         self.assertEqual([line["path"] for _, line in judged(*records, until=cut)], ["/a/"])
 
+    def test_a_late_log_file_is_still_judged(self):
+        page = req("/a/", "10:00:00")
+        since = sv.at(page) + 60
+        settled = since + sv.SETTLE + sv.WINDOW
+        for arrived, want in ((settled, []), (settled + 1, ["possible"])):
+            self.assertEqual([v for v, _ in judged(dict(page, arrived=arrived), FONT, since=since)], want)
+
+    def test_a_broken_file_is_skipped_and_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = pathlib.Path(tmp) / "raw" / SITE / "bad.gz"
+            bad.parent.mkdir(parents=True)
+            bad.write_bytes(b"not gzip")
+            os.utime(bad, (sv.shipper.epoch_of(FONT),) * 2)
+            push = mock.Mock()
+            with mock.patch("sys.stderr"):
+                self.assertEqual(self.run_main(tmp, push), 1)
+            self.assertEqual([c.args[1] for c in push.call_args_list], ["possible"])  # the good file still ships
+
     def test_no_user_agent_in_the_line(self):
         self.assertNotIn("Firefox", json.dumps(judged(req("/a/", "10:00:00"), FONT)))
 
@@ -123,6 +157,8 @@ class Run(unittest.TestCase):
         raw.mkdir(parents=True, exist_ok=True)
         with gzip.open(raw / "a.gz", "wt") as fh:
             fh.writelines(json.dumps(r) + "\n" for r in (req("/a/", "10:00:00"), FONT))
+        delivered = sv.shipper.epoch_of(FONT) + 300
+        os.utime(raw / "a.gz", (delivered, delivered))
         now = sv.shipper.epoch_of(req("/", "12:00:00"))
         with mock.patch.object(sv.shipper, "RAW_DIR", raw.parent), mock.patch.object(sv, "STATE_FILE", pathlib.Path(tmp) / "visits.json"), \
                 mock.patch.object(sv.time, "time", return_value=now), mock.patch.object(sv, "push", push), mock.patch("builtins.print"):

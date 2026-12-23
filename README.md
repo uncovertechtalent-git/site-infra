@@ -142,10 +142,12 @@ CloudFront standard logging (v2) delivers gzipped JSON lines to the log bucket, 
 | `owner` | The owner's own browser: `OWNER_AGENT` (a regex) and `OWNER_COUNTRY` in the env file |
 | `scanner` | Asked for three or more things that do not exist, such as `/.env` |
 | `robot` | Fetched no web font, or opened three or more pages less than two seconds apart |
-| `reader` | Fetched fonts, and came from a link on another site or opened several pages |
-| `possible` | Fetched fonts, but opened one page without a referrer, or uses an outdated Chrome |
+| `reader` | Fetched fonts, and came from a link on another site |
+| `possible` | Fetched fonts, but uses a Chrome more than 12 versions behind the newest one in use |
+| `reader` | Fetched fonts, and opened several different pages |
+| `possible` | Fetched fonts, but opened one page without a referrer |
 
-It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit) and `why`. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, and a headless browser that loads the fonts passes as a person.
+It writes one line per page view to `{job="site-visits", site, visitor}` with the path, country, referrer host, `first` (the page opened a visit) and `why`. A page view shows up about 50 minutes later, once its window has closed and late log files are in. The first run goes back six days; Loki refuses older lines. A page the browser already had (304) counts as a page view here, unlike in `site-traffic`. A site that serves no web fonts, such as chaintraveler.app, cannot be sorted this way and gets no lines. Limits: without IP addresses, two people with the same browser in the same country at the same time look like one, and a headless browser that loads the fonts passes as a person.
 
 Install on the operator host:
 
@@ -156,6 +158,7 @@ role_arn = <log_reader_role_arn output of the bootstrap stack>
 source_profile = default
 EOF
 printf 'LOG_BUCKET=<log bucket>\nAWS_PROFILE=site-logs-reader\nLOKI_URL=http://localhost:3100\n' > ~/.config/site-infra/site-traffic.env
+# Optional, or your own visits count as readers: OWNER_AGENT='<regex on your User-Agent>' and OWNER_COUNTRY=<two letters>
 mkdir -p ~/.config/systemd/user
 ln -sf ~/code/site-infra/stats/site-traffic.service ~/code/site-infra/stats/site-traffic.timer ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now site-traffic.timer

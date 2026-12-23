@@ -12,13 +12,15 @@ the client (User-Agent and country; the logs carry no IP address) did up to WIND
   possible  fonts were fetched, but one page without a referrer, or an outdated browser: could be either
 
 Every browser that draws the page fetches the fonts, which are cached for 10 minutes; crawlers that load stylesheets
-and scripts skip them. That one signal does most of the work. Headless browsers that load everything still pass.
-Two people with the same browser in the same country within the window count as one client.
+and scripts skip them. That one signal does most of the work, so a site that serves no fonts cannot be sorted and is
+skipped. Headless browsers that load everything still pass. Two people with the same browser in the same country
+within the window count as one client.
 
 One Loki line per page view in {job="site-visits", site, visitor}: path, country, referrer host, whether it opened a
 visit (nothing from the client in the WINDOW before), and why it got its class. No User-Agent, as in site-traffic.
 The class of a page view depends on requests within WINDOW of it, so a repeated run writes the same lines and Loki
-drops them. Standard library only.
+drops them. One exception: when the newest Chrome version changes in between, a page view near that edge can be written
+twice, as reader and as possible. Standard library only.
 """
 import bisect
 import collections
@@ -53,7 +55,7 @@ class Client:
     """What one client asked for, as sorted times per kind of request."""
 
     def __init__(self):
-        self.all, self.pages, self.paths, self.fonts, self.misses, self.outside = [], [], [], [], [], []
+        self.pages, self.paths, self.fonts, self.misses, self.outside = [], [], [], [], []
 
 
 def at(record):
@@ -68,6 +70,9 @@ def client_of(record):
 
 
 def kind(record):
+    """page, asset, redirect or error, as in site-traffic, except that a page the browser already had (304) is a page."""
+    if str(record.get("sc-status")) == "304":
+        return "page" if (record.get("cs-uri-stem") or "").endswith(("/", ".html")) else "asset"
     return shipper.kind_of(int(record.get("sc-status") or 0), record.get("sc-content-type"))
 
 
@@ -92,7 +97,6 @@ def index_clients(records, site):
     for r in sorted(records, key=at):
         t, path, what = at(r), r.get("cs-uri-stem") or "/", kind(r)
         c = clients[client_of(r)]
-        c.all.append(t)
         if what == "page":
             c.pages.append(t)
             c.paths.append(shipper.normalise_path(path))
@@ -134,35 +138,51 @@ def judge(record, client, newest_chrome):
 
 
 def visits(records, site, since, until):
-    """(visitor, epoch, line) for each browser page view in [since, until)."""
+    """(visitor, epoch, line) for each browser page view in [since, until), and for older ones whose log file arrived
+    only after `since` had been settled."""
     clients, newest = index_clients(records, site)
-    for r in records:
+    if not any(c.fonts for c in clients.values()):
+        return
+    opened, settled = set(), since + SETTLE + WINDOW
+    for r in sorted(records, key=at):
         t = at(r)
-        if not since <= t < until or kind(r) != "page":
+        late = t < since and r.get("arrived", 0) > settled
+        if not (since <= t < until or late) or kind(r) != "page":
             continue
         client = clients[client_of(r)]
         visitor, why = judge(r, client, newest)
+        first = not within(client.pages, t - WINDOW, t - 1) and (client_of(r), t) not in opened
+        opened.add((client_of(r), t))
         yield visitor, t, json.dumps({
             "path": shipper.normalise_path(r.get("cs-uri-stem")),
             "country": r.get("c-country") if r.get("c-country") not in (None, "", "-") else "unknown",
             "referrer": referrer_of(r, site),
-            "first": not within(client.all, t - WINDOW, t - 1) and client.pages[bisect.bisect_left(client.pages, t)] == t,
+            "first": first,
             "why": why,
             "id": (r.get("x-edge-request-id") or "")[:12],
         }, separators=(",", ":"))
 
 
 def read_records(site_dir, since):
-    """Browser-like requests from the raw files written after `since`; a file holds nothing newer than itself."""
+    """(records, unreadable files): browser-like requests from the raw files written after `since`. A file holds nothing
+    newer than itself. A broken file is named and skipped, so it cannot stop the job."""
+    records, broken = [], 0
     for path in site_dir.rglob("*.gz"):
-        if path.stat().st_mtime < since:
+        arrived = path.stat().st_mtime  # aws s3 sync keeps the time CloudFront delivered the file
+        if arrived < since:
             continue
-        with gzip.open(path, "rt", encoding="utf-8") as fh:
-            for raw in fh:
-                if raw.strip():
-                    record = json.loads(raw)
-                    if shipper.classify_agent(record.get("cs(User-Agent)"))[0] == "human":
-                        yield record
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                found = [json.loads(raw) for raw in fh if raw.strip()]
+        except (OSError, EOFError, ValueError) as exc:
+            broken += 1
+            print(f"unreadable {path.name}: {exc}", file=sys.stderr)
+            continue
+        for record in found:
+            if shipper.classify_agent(record.get("cs(User-Agent)"))[0] == "human":
+                record["arrived"] = arrived
+                records.append(record)
+    return records, broken
 
 
 def push(site, visitor, values):
@@ -180,10 +200,15 @@ def main():
     until, failed = now - SETTLE - WINDOW, 0
     for site_dir in sorted(p for p in shipper.RAW_DIR.iterdir() if p.is_dir()):
         site = site_dir.name
-        since = max(done.get(site, 0), now - shipper.MAX_AGE)  # Loki refuses older lines
-        records = list(read_records(site_dir, now - shipper.MAX_AGE - 86400))
+        floor = now - shipper.MAX_AGE  # Loki refuses older lines
+        since, late = max(done.get(site, 0), floor), 0
+        records, broken = read_records(site_dir, floor - 86400)
+        failed += broken
         streams = collections.defaultdict(list)
         for visitor, t, line in visits(records, site, since, until):
+            if t < floor:
+                continue
+            late += t < since
             streams[visitor].append([str(int(t * 1e9)), line])
         try:
             for visitor, values in streams.items():
@@ -195,7 +220,7 @@ def main():
             print(f"failed {site}: {exc}", file=sys.stderr)
             continue
         done[site] = until
-        print(site, {v: len(x) for v, x in sorted(streams.items())})
+        print(site, {v: len(x) for v, x in sorted(streams.items())}, f"late {late}")
     tmp = STATE_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(done, sort_keys=True))
     tmp.replace(STATE_FILE)
