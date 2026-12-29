@@ -387,8 +387,8 @@ run "markdown_twins_get_their_own_behaviour" {
   }
 
   assert {
-    condition     = [for b in aws_cloudfront_distribution.this.ordered_cache_behavior : b.path_pattern] == ["/static/*", "*/index.html.md"]
-    error_message = "The twin behaviour comes after the cache rules."
+    condition     = [for b in aws_cloudfront_distribution.this.ordered_cache_behavior : b.path_pattern] == ["/static/*", "*index.html.md"]
+    error_message = "The twin behaviour comes after the cache rules, and its pattern has no slash, or CloudFront leaves out the home page's twin."
   }
 
   assert {
