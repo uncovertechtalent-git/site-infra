@@ -291,11 +291,13 @@ resource "aws_cloudfront_distribution" "this" {
 
   # Markdown twins (var.markdown_twin_canonical): the default behaviour plus the viewer-response function. It keeps the
   # viewer-request function, so an old twin address still redirects. After cache_rules: a rule that covers a twin wins.
+  # CloudFront reads a pattern as if it began with "/", so "*/index.html.md" needs two slashes and misses the twin of
+  # the home page, /index.html.md. This pattern takes both; the function ignores a name like old-index.html.md.
   dynamic "ordered_cache_behavior" {
     for_each = aws_cloudfront_function.twin_canonical
 
     content {
-      path_pattern               = "*/index.html.md"
+      path_pattern               = "*index.html.md"
       target_origin_id           = "site-bucket"
       viewer_protocol_policy     = "redirect-to-https"
       allowed_methods            = ["GET", "HEAD", "OPTIONS"]
