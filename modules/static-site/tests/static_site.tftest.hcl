@@ -367,6 +367,57 @@ run "cache_rules_reject_a_pattern_without_a_leading_slash" {
   expect_failures = [var.cache_rules]
 }
 
+run "markdown_twin_canonical_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudfront_function.twin_canonical) == 0 && length(aws_cloudfront_distribution.this.ordered_cache_behavior) == 0
+    error_message = "Without the switch there is no twin function and no twin behaviour."
+  }
+}
+
+run "markdown_twins_get_their_own_behaviour" {
+  command = apply
+
+  variables {
+    markdown_twin_canonical = true
+    cache_rules = [
+      { name = "plain", path_pattern = "/static/*", cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" },
+    ]
+  }
+
+  assert {
+    condition     = [for b in aws_cloudfront_distribution.this.ordered_cache_behavior : b.path_pattern] == ["/static/*", "*/index.html.md"]
+    error_message = "The twin behaviour comes after the cache rules."
+  }
+
+  assert {
+    condition     = toset([for f in aws_cloudfront_distribution.this.ordered_cache_behavior[1].function_association : f.event_type]) == toset(["viewer-request", "viewer-response"])
+    error_message = "Twins keep the viewer-request function (redirects of old addresses) and add the viewer-response one."
+  }
+
+  assert {
+    condition = alltrue([
+      for b in concat([aws_cloudfront_distribution.this.ordered_cache_behavior[0]], aws_cloudfront_distribution.this.default_cache_behavior) :
+      [for f in b.function_association : f.event_type] == ["viewer-request"]
+    ])
+    error_message = "No other behaviour runs the viewer-response function."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["target_origin_id", "viewer_protocol_policy", "allowed_methods", "cached_methods", "compress", "cache_policy_id", "response_headers_policy_id"] :
+      aws_cloudfront_distribution.this.ordered_cache_behavior[1][k] == one(aws_cloudfront_distribution.this.default_cache_behavior)[k]
+    ])
+    error_message = "In everything else a twin is served like the default behaviour: same cache policy, same headers."
+  }
+
+  assert {
+    condition     = strcontains(aws_cloudfront_function.twin_canonical[0].code, "var CANONICAL_HOST = \"example.org\";")
+    error_message = "The canonical host is rendered into the function."
+  }
+}
+
 # A new domain whose registration is not finished: the first apply must still succeed.
 run "domain_not_ready_serves_from_cloudfront_and_waits_for_nothing" {
   command = plan

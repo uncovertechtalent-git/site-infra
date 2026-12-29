@@ -102,6 +102,12 @@ variable "cache_rules" {
   }
 }
 
+variable "markdown_twin_canonical" {
+  description = "Answer every Markdown twin (a path ending in /index.html.md) with Link: <https://canonical_host/PAGE/>; rel=\"canonical\", so a search engine files the twin under its page. Adds a cache behaviour and a viewer-response function for those paths only. A twin that a cache_rules pattern covers takes that rule and gets no header."
+  type        = bool
+  default     = false
+}
+
 variable "price_class" {
   description = "CloudFront price class."
   type        = string

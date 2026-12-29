@@ -26,6 +26,10 @@ module "site" {
   dns_target             = var.dns_target
   dns_ttl                = var.dns_ttl
 
+  # Every page has a Markdown twin at PAGE/index.html.md. The header names the page as canonical, so search engines
+  # stop listing the twins as pages of their own.
+  markdown_twin_canonical = true
+
   # ADR-0038 URL moves in uncovertechtalent/machinebehavior.io: the source is that
   # repository's site/redirects.yml (inside/docs/eng/adr-0038-*). Keep this map in step
   # with it in the same phase. Prefix rules, so markdown twins, data files and
