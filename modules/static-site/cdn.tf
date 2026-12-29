@@ -82,6 +82,12 @@ resource "aws_cloudfront_function" "twin_canonical" {
   code = templatefile("${path.module}/functions/twin-canonical.js.tftpl", {
     canonical_host = var.canonical_host
   })
+
+  # Orders the switch-off: the distribution lets go of the function first, then the function is deleted. Without it
+  # Terraform deletes first, and CloudFront refuses to delete a function that is in use.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_cloudfront_response_headers_policy" "this" {
