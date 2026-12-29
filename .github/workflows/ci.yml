@@ -59,6 +59,9 @@ jobs:
       - name: viewer-request behaviour test (node on the runner image)
         run: node modules/static-site/tests/viewer_request.test.js
 
+      - name: twin-canonical behaviour test (node on the runner image)
+        run: node modules/static-site/tests/twin_canonical.test.js
+
   tflint:
     name: tflint and shellcheck
     runs-on: ubuntu-24.04

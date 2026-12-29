@@ -1,0 +1,22 @@
+// CloudFront Function, viewer response, runtime cloudfront-js-2.0.
+// Rendered by Terraform (modules/static-site); edit the template, not the deployed code.
+// A Markdown twin (PAGE/index.html.md) names its page as canonical:
+//   Link: <https://CANONICAL_HOST/PAGE/>; rel="canonical"
+// always with the canonical host, whichever host was asked. The path is the one the viewer sent, still percent-encoded.
+// No header on anything else: other paths, redirects and errors, and a path with a character that does not belong
+// in a URL (it could close the <...> early).
+var CANONICAL_HOST = ${jsonencode(canonical_host)};
+var TWIN = 'index.html.md';
+
+function handler(event) {
+  var response = event.response;
+  var uri = event.request.uri;
+  var status = Number(response.statusCode);
+
+  if (status !== 200 && status !== 206 && status !== 304) return response;
+  if (!uri.endsWith('/' + TWIN) || !/^[A-Za-z0-9\/._~%!$&'()*+,;=:@-]+$/.test(uri)) return response;
+
+  var page = 'https://' + CANONICAL_HOST + uri.substring(0, uri.length - TWIN.length);
+  response.headers.link = { value: '<' + page + '>; rel="canonical"' };
+  return response;
+}

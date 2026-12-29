@@ -70,6 +70,20 @@ resource "aws_cloudfront_function" "viewer_request" {
   })
 }
 
+# Only the behaviour of the Markdown twins uses it, so no other request runs it. S3 object metadata cannot carry a Link
+# header and a response headers policy sets fixed values only, so a header that differs per path needs a function.
+resource "aws_cloudfront_function" "twin_canonical" {
+  count = var.markdown_twin_canonical ? 1 : 0
+
+  name    = "${local.name}-twin-canonical"
+  comment = "Link rel=canonical on the Markdown twins of ${var.canonical_host}"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/functions/twin-canonical.js.tftpl", {
+    canonical_host = var.canonical_host
+  })
+}
+
 resource "aws_cloudfront_response_headers_policy" "this" {
   name    = "${local.name}-headers"
   comment = "Security headers for ${var.canonical_host}"
@@ -265,6 +279,33 @@ resource "aws_cloudfront_distribution" "this" {
       function_association {
         event_type   = "viewer-request"
         function_arn = aws_cloudfront_function.viewer_request.arn
+      }
+    }
+  }
+
+  # Markdown twins (var.markdown_twin_canonical): the default behaviour plus the viewer-response function. It keeps the
+  # viewer-request function, so an old twin address still redirects. After cache_rules: a rule that covers a twin wins.
+  dynamic "ordered_cache_behavior" {
+    for_each = aws_cloudfront_function.twin_canonical
+
+    content {
+      path_pattern               = "*/index.html.md"
+      target_origin_id           = "site-bucket"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      cache_policy_id            = var.cache_policy_id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.this.id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.viewer_request.arn
+      }
+
+      function_association {
+        event_type   = "viewer-response"
+        function_arn = ordered_cache_behavior.value.arn
       }
     }
   }

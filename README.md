@@ -64,6 +64,8 @@ modules/
                        wins, after www-to-apex and before the index document
                        (behaviour test: node modules/static-site/tests/viewer_request.test.js);
                        optional cache_rules: ordered behaviours with their own cache policy and Cache-Control;
+                       optional markdown_twin_canonical: Link rel=canonical on PAGE/index.html.md
+                       (behaviour test: node modules/static-site/tests/twin_canonical.test.js);
                        custom_domain_ready = false serves from the cloudfront.net name until the domain is live
   github-deploy-role/  OIDC role for one repository's deploy job; optional write prefix, explicit deny prefixes,
                        read access, and no invalidation (a site with a separate data publisher gets two roles)
