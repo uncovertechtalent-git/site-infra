@@ -46,7 +46,9 @@ if [ ! -d "$releases/$commit" ]; then
   fi
   mkdir "$work/app"
   tar -xzf "$work/$commit.tar.gz" -C "$work/app" --no-same-owner --no-same-permissions
-  [ -f "$work/app/server.js" ] && [ -f "$work/app/backup-db.js" ] || { echo "not a package of the app" >&2; exit 1; }
+  if [ ! -f "$work/app/server.js" ] || [ ! -f "$work/app/backup-db.js" ]; then
+    echo "the package is not one of the app" >&2; exit 1
+  fi
   chmod -R u=rwX,go=rX "$work/app"
   mv -T "$work/app" "$releases/$commit"
 fi
