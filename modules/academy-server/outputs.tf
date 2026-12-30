@@ -13,6 +13,16 @@ output "packing_role_arn" {
   value       = aws_iam_role.github["packing"].arn
 }
 
+output "package_bucket_name" {
+  description = "Bucket that the packing job adds packages to."
+  value       = aws_s3_bucket.this["packages"].bucket
+}
+
+output "region" {
+  description = "Region of the server and its buckets."
+  value       = local.region
+}
+
 output "release_role_arn" {
   description = "Role of the release workflow."
   value       = aws_iam_role.github["release"].arn

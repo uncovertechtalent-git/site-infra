@@ -9,8 +9,18 @@ output "instance_id" {
 }
 
 output "packing_role_arn" {
-  description = "Secret AWS_PACKING_ROLE_ARN of the app repository."
+  description = "Variable AWS_PACKING_ROLE_ARN of the app repository."
   value       = module.server.packing_role_arn
+}
+
+output "packing_bucket" {
+  description = "Variable AWS_PACKING_BUCKET of the app repository."
+  value       = module.server.package_bucket_name
+}
+
+output "packing_region" {
+  description = "Variable AWS_PACKING_REGION of the app repository."
+  value       = module.server.region
 }
 
 output "release_role_arn" {

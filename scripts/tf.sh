@@ -63,7 +63,10 @@ if [ "$own_account" = yes ]; then
   # Before anything reads or writes a state: is this the right account?
   want="$(sed -n 's/^aws_account_id *= *"\([0-9]*\)".*$/\1/p' "$conf/$stack.tfvars")"
   have="$(aws sts get-caller-identity --query Account --output text)" || { echo "not signed in as $AWS_PROFILE" >&2; exit 1; }
-  [ -n "$want" ] && [ "$want" = "$have" ] || { echo "$AWS_PROFILE is not the account of $stack" >&2; exit 1; }
+  if [ -z "$want" ] || [ "$want" != "$have" ]; then
+    echo "$AWS_PROFILE is not the account of $stack" >&2
+    exit 1
+  fi
 fi
 
 tf() { terraform -chdir="$dir" "$@"; }
