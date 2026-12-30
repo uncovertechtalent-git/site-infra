@@ -5,6 +5,15 @@
 # stay in ${SITE_INFRA_CONFIG:-~/.config/site-infra}: backend.hcl (state
 # bucket) and <stack>.tfvars (account id, zone ids, bucket names).
 #
+# The stacks of the Academy live in accounts of their own. Each has four files
+# there and never falls back to the bucket or the credentials of the sites:
+#   <stack>.tfvars         its variables
+#   <stack>.backend.hcl    its state bucket
+#   <stack>.plan.profile   name of the AWS profile that reads
+#   <stack>.apply.profile  name of the AWS profile that changes, approved by the owner
+# The top account (organization) is not signed in to on the operator host: with
+# the sites' backend.hcl in the same folder, this script refuses.
+#
 #   scripts/tf.sh <stack> plan [args]  saved plan + counts-only summary for the pull request;
 #                                      args go to terraform plan (-replace=..., -target=...)
 #   scripts/tf.sh <stack> apply        applies the saved plan, nothing else
@@ -26,8 +35,42 @@ conf="${SITE_INFRA_CONFIG:-$HOME/.config/site-infra}"
 plans="${SITE_INFRA_PLANS:-$HOME/.cache/site-infra}"
 [ -d "$dir" ] || { echo "no stack live/$stack" >&2; exit 2; }
 
+backend="$conf/backend.hcl"
+lock=()
+case "$stack" in
+  organization | academy-base | academy) own_account=yes ;;
+  *) own_account=no ;;
+esac
+if [ "$own_account" = yes ]; then
+  if [ "$stack" = organization ] && [ -e "$conf/backend.hcl" ]; then
+    echo "the top account is not for the operator host" >&2
+    exit 1
+  fi
+  backend="$conf/$stack.backend.hcl"
+  # Reading is enough for a plan; it takes no lock, because a lock is a write.
+  profile="$conf/$stack.plan.profile"
+  [ "$action" = apply ] && profile="$conf/$stack.apply.profile"
+  [ "$action" = plan ] && lock=(-lock=false)
+  for file in "$conf/$stack.tfvars" "$backend" "$profile"; do
+    [ -s "$file" ] || { echo "$stack needs $file" >&2; exit 1; }
+  done
+  # Keys in the environment would win over the profile.
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_ROLE_ARN \
+    AWS_WEB_IDENTITY_TOKEN_FILE AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_CREDENTIALS_RELATIVE_URI \
+    AWS_DEFAULT_PROFILE
+  AWS_PROFILE="$(tr -d '[:space:]' < "$profile")"
+  export AWS_PROFILE
+  # Before anything reads or writes a state: is this the right account?
+  want="$(sed -n 's/^aws_account_id *= *"\([0-9]*\)".*$/\1/p' "$conf/$stack.tfvars")"
+  have="$(aws sts get-caller-identity --query Account --output text)" || { echo "not signed in as $AWS_PROFILE" >&2; exit 1; }
+  if [ -z "$want" ] || [ "$want" != "$have" ]; then
+    echo "$AWS_PROFILE is not the account of $stack" >&2
+    exit 1
+  fi
+fi
+
 tf() { terraform -chdir="$dir" "$@"; }
-init() { tf init -input=false -lockfile=readonly -backend-config="$conf/backend.hcl" >/dev/null; }
+init() { tf init -input=false -lockfile=readonly -backend-config="$backend" >/dev/null; }
 
 case "$action" in
   plan)
@@ -37,7 +80,7 @@ case "$action" in
     fi
     init
     mkdir -p "$plans"
-    tf plan -input=false -var-file="$conf/$stack.tfvars" -out="$plans/$stack.tfplan" "$@"
+    tf plan -input=false ${lock[@]+"${lock[@]}"} -var-file="$conf/$stack.tfvars" -out="$plans/$stack.tfplan" "$@"
     tf show -json "$plans/$stack.tfplan" \
       | python3 "$root/scripts/plan_summary.py" --stack "$stack" --commit "$(git -C "$root" rev-parse --short HEAD)" \
       > "$plans/$stack.summary.md"
@@ -55,6 +98,7 @@ case "$action" in
     tf output
     ;;
   push-vars)
+    [ "$own_account" = no ] || { echo "CI never plans $stack; its tfvars stay here" >&2; exit 1; }
     bucket="$(sed -n 's/^bucket *= *"\(.*\)"$/\1/p' "$conf/backend.hcl")"
     aws s3 cp --only-show-errors --sse AES256 "$conf/$stack.tfvars" "s3://$bucket/site-infra/tfvars/$stack.tfvars"
     echo "pushed $stack.tfvars"

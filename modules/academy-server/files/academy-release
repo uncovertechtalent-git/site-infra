@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Puts one version of the app live: fetch, check, back up, switch, ask the
+# health address, and switch back when it does not answer well. The only input
+# is a commit id; the release workflow can run this and nothing else.
+set -euo pipefail
+# shellcheck source=/dev/null
+. "${ACADEMY_ENV:-/etc/academy/server.env}"
+
+commit="${1:-}"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: academy-release <full commit id>" >&2; exit 2; }
+
+root="${ACADEMY_ROOT:-/srv/academy}"
+tries="${HEALTH_TRIES:-30}"
+releases="$root/releases"
+current="$root/current"
+
+exec 9>"$root/.release.lock"
+flock -n 9 || { echo "another release is running" >&2; exit 1; }
+
+healthy() {
+  local answer
+  for _ in $(seq 1 "$tries"); do
+    sleep 1
+    # 503 with an old backup still means that the app and its database answer.
+    answer="$(curl --silent --max-time 1 --header "Host: $SITE_HOST" "http://127.0.0.1:$APP_PORT$HEALTH_PATH" || true)"
+    [ "$(jq -r '.database // empty' <<<"$answer" 2>/dev/null)" = true ] && return 0
+  done
+  return 1
+}
+
+point_to() { ln -sfn "$1" "$current.new" && mv -T "$current.new" "$current"; }
+
+if [ ! -d "$releases/$commit" ]; then
+  work="$(mktemp -d "$releases/.new.XXXXXX")"
+  trap 'rm -rf "$work"' EXIT
+  for file in "$commit.tar.gz" "$commit.sha256"; do
+    aws s3api get-object --region "$AWS_REGION" --bucket "$PACKAGE_BUCKET" --key "packages/$file" \
+      --checksum-mode ENABLED "$work/$file" >/dev/null
+  done
+  [ "$(sha256sum "$work/$commit.tar.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$work/$commit.sha256")" ] \
+    || { echo "checksum does not match" >&2; exit 1; }
+  # Files and folders only: no links, no devices.
+  tar -tvzf "$work/$commit.tar.gz" > "$work/list"
+  if grep -qv '^[-d]' "$work/list"; then
+    echo "the package holds something other than files and folders" >&2; exit 1
+  fi
+  mkdir "$work/app"
+  tar -xzf "$work/$commit.tar.gz" -C "$work/app" --no-same-owner --no-same-permissions
+  if [ ! -f "$work/app/server.js" ] || [ ! -f "$work/app/backup-db.js" ]; then
+    echo "the package is not one of the app" >&2; exit 1
+  fi
+  chmod -R u=rwX,go=rX "$work/app"
+  mv -T "$work/app" "$releases/$commit"
+fi
+
+previous=""
+[ -L "$current" ] && previous="$(readlink "$current")"
+first_start=false
+if [ -f "$root/data/academy.db" ]; then
+  "${BACKUP_COMMAND:-/usr/local/sbin/academy-backup}"
+else
+  first_start=true
+fi
+
+point_to "$releases/$commit"
+systemctl restart academy.service || true
+if healthy; then
+  if [ "$first_start" = true ]; then "${BACKUP_COMMAND:-/usr/local/sbin/academy-backup}"; fi
+  touch "$releases/$commit"
+  # Keep the newest five; the one that runs and the one before it always stay.
+  find "$releases" -mindepth 1 -maxdepth 1 -type d -name '[0-9a-f]*' -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- \
+    | while read -r old; do
+        if [ "$old" != "$releases/$commit" ] && [ "$old" != "$previous" ]; then rm -rf "$old"; fi
+      done
+  echo "release is live"
+  exit 0
+fi
+
+if [ -n "$previous" ]; then
+  point_to "$previous"
+  systemctl restart academy.service || true
+  if healthy; then echo "the new version did not answer; the version before is live again" >&2
+  else echo "the new version did not answer, and neither does the version before" >&2; fi
+else
+  systemctl stop academy.service || true
+  rm -f "$current"
+  echo "the new version did not answer; nothing is live" >&2
+fi
+exit 1

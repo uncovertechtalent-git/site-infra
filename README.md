@@ -1,6 +1,6 @@
 # site-infra
 
-Terraform for the static sites machinebehavior.io, tychat.io and chaintraveler.app: a private S3 bucket per site behind CloudFront, certificates from ACM, DNS in Route 53, and access logs that never record an IP address. The sites moved here from GitHub Pages, which keeps no access logs, so there were no visit statistics at all.
+Terraform for the static sites machinebehavior.io, tychat.io and chaintraveler.app, and for the server of the Academy ([docs/academy.md](docs/academy.md)). The sites: a private S3 bucket per site behind CloudFront, certificates from ACM, DNS in Route 53, and access logs that never record an IP address. The sites moved here from GitHub Pages, which keeps no access logs, so there were no visit statistics at all.
 
 The repository is public on purpose: every artifact of the work is here to audit. It shows an infrastructure-as-code pipeline in which GitHub stores no cloud credential. Each job exchanges its short-lived GitHub OIDC token for a role that can do that job and nothing else. What cannot be public (the account id, the state, the log data) stays in AWS and on the operator host, and the sites show counts only.
 
@@ -25,7 +25,7 @@ The repository is public on purpose: every artifact of the work is here to audit
 
 The state bucket's own policy backs the roles up, whatever IAM allows: only the apply role and the operator write or delete state objects, and only the operator writes the bootstrap state and the tfvars. The signing key's own policy does the same for signing: the account root keeps `kms:*`, and every principal except the site's data role is denied `kms:Sign`, whatever IAM allows. It does not stop an account administrator from changing the key policy; it makes a stray IAM grant useless.
 
-All IAM lives in the bootstrap stack. The apply role cannot create, change or attach a role or policy, so nothing that CI runs can widen its own access. `scripts/role-boundaries.sh` checks 16 of these limits with the IAM policy simulator after each bootstrap apply.
+All IAM of these sites lives in the bootstrap stack. The Academy has an AWS account of its own, with its own roles, state, and guard rails ([docs/academy.md](docs/academy.md)); no role of this pipeline exists there. The apply role cannot create, change or attach a role or policy, so nothing that CI runs can widen its own access. `scripts/role-boundaries.sh` checks 16 of these limits with the IAM policy simulator after each bootstrap apply.
 
 ### Configuration that stays private
 
@@ -72,12 +72,18 @@ modules/
   terraform-ci-roles/  OIDC plan role (pull requests) and apply role (production environment)
   cloudflare-access-app/  Cloudflare Access application, Allow policy by email, one-time PIN login
   log-reader-role/     read-only role of the stats job
+  academy-server/      one small server for a Node app: network, roles, buckets, first-boot setup, release command
+  academy-account/     base of the Academy's account: state bucket, trust in GitHub's tokens, account settings
+  academy-organization/  the organisation: the Academy's account, guard rails, log, sign-ins
 live/
-  bootstrap/           state bucket, OIDC provider, every IAM role (operator only)
+  bootstrap/           state bucket, OIDC provider, every IAM role of CI and the sites (operator only)
   shared/              log bucket
   machinebehavior.io/  the site, with the cutover switches
   chaintraveler.app/   the free offline web app: shell and daily timetable data, one domain_ready switch
   cloudflare-access/   Access in front of the tunnel hostnames (operator only)
+  organization/        top account: the Academy's account, its guard rails, the log, the sign-ins (operator only)
+  academy-base/        base of the Academy's account (operator only)
+  academy/             the Academy's server (operator only)
 scripts/
   tf.sh                plan and apply on the operator host (bootstrap, break-glass)
   role-boundaries.sh   IAM policy simulator checks of the roles
@@ -86,10 +92,12 @@ scripts/
   deploy-site.sh       sync a built site to its bucket and invalidate
   parity.py            compare a host under test with the live site
   ci/terraform.sh      keyless plan and apply in GitHub Actions
+  ci/academy-release.sh  runs the release command on the Academy's server
   ci/install-tools.sh  pinned CI tools, sha256 checked
 docs/
   adr/                 decision records
   cutover-machinebehavior.io.md
+  academy.md            the Academy's server: roles, releases, backups, restore
   chaintraveler.app.md  bring-up runbook of the second site, with its two publisher roles
 stats/
   cloudfront_to_loki.py  access logs -> Loki, without IP addresses or User-Agent strings
@@ -174,7 +182,7 @@ The stack is the operator's, like bootstrap. CI validates it and runs the module
 
 ## Accepted findings
 
-trivy findings that are accepted, each with its reason, are in `.trivyignore.yaml`: SSE-S3 instead of customer managed KMS keys, no S3 server access logging, no WAF in front of a static origin. A new finding fails CI until it is fixed or recorded there.
+trivy findings that are accepted, each with its reason, are in `.trivyignore.yaml`: SSE-S3 instead of customer managed KMS keys, no S3 server access logging, no WAF in front of a static origin, and for the Academy's server no bucket versioning and no flow logs. A new finding fails CI until it is fixed or recorded there.
 
 ## Next: a self-hosted runner in the enterprise pattern
 

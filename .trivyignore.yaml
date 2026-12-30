@@ -7,18 +7,23 @@ misconfigurations:
       - "modules/log-bucket/main.tf"
       - "modules/static-site/main.tf"
       - "modules/house-backup/main.tf"
+      - "modules/academy-server/storage.tf"
+      - "modules/academy-organization/log.tf"
     statement: >-
       SSE-S3 (AES256) encrypts every object at rest. A customer managed KMS key
       would add a second access check, but access is already limited by the
       bucket policies and IAM. The site bucket holds public pages, the log
       bucket holds no IP addresses, and the state holds no secrets. The house
-      backup bucket is encrypted by the NAS before upload.
+      backup bucket is encrypted by the NAS before upload, and the Academy's
+      backups by the server, to a key that only the owner holds.
   - id: AWS-0089
     paths:
       - "modules/state-bucket/main.tf"
       - "modules/log-bucket/main.tf"
       - "modules/static-site/main.tf"
       - "modules/house-backup/main.tf"
+      - "modules/academy-server/storage.tf"
+      - "modules/academy-organization/log.tf"
     statement: >-
       No S3 server access logging. Reads of the site bucket arrive only through
       CloudFront, whose access logs are on. Logging the log bucket into itself
@@ -37,3 +42,40 @@ misconfigurations:
     statement: >-
       The policy sits on the one user it is for: a group of one device adds
       nothing.
+  - id: AWS-0090
+    paths:
+      - "modules/academy-server/storage.tf"
+    statement: >-
+      No versioning, on purpose: a backup that expires has to be gone, old
+      versions would keep a removed learner. The bucket policy refuses to
+      overwrite a name, and no role may delete, so there is nothing to undo.
+  - id: AWS-0027
+    paths:
+      - "modules/academy-server/storage.tf"
+    statement: >-
+      The disk is encrypted with the account's EBS key. A key of our own would
+      be used by the same machine and the same operator.
+  - id: AWS-0104
+    paths:
+      - "modules/academy-server/network.tf"
+    statement: >-
+      Out on 80, 443 and the mail port only. The package sources, the
+      certificate authority and AWS itself have no fixed addresses to list.
+  - id: AWS-0178
+    paths:
+      - "modules/academy-server/network.tf"
+    statement: >-
+      No flow logs: they record the full address of every visitor, and this
+      server keeps none.
+  - id: AWS-0015
+    paths:
+      - "modules/academy-organization/log.tf"
+    statement: >-
+      SSE-S3 like every other bucket here. The log lies in an account without a
+      workload, only the trail writes it, and file validation shows a change.
+  - id: AWS-0162
+    paths:
+      - "modules/academy-organization/log.tf"
+    statement: >-
+      No second copy in CloudWatch Logs. The log is read after the fact, from
+      the bucket; the server has its own check from outside.
