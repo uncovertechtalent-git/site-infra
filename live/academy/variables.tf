@@ -1,5 +1,5 @@
 variable "aws_account_id" {
-  description = "The only AWS account this stack may change. Set in local tfvars."
+  description = "Number of the Academy's account, the only one this stack may change. Set in local tfvars."
   type        = string
 
   validation {

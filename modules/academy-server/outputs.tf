@@ -8,9 +8,9 @@ output "instance_id" {
   value       = aws_instance.this.id
 }
 
-output "packer_role_arn" {
+output "packing_role_arn" {
   description = "Role of the app repository's packing job."
-  value       = aws_iam_role.github["packer"].arn
+  value       = aws_iam_role.github["packing"].arn
 }
 
 output "release_role_arn" {

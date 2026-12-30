@@ -23,9 +23,9 @@ The repository is public on purpose: every artifact of the work is here to audit
 | `<site>-github-data` | the main branch of the site repository, for a site entry with `data_prefix` | list, read, write and delete that prefix of the bucket; for a site entry with `sign_manifest`, also `kms:Sign`, `kms:Verify` and `kms:GetPublicKey` on that site's one signing key; nothing else; cannot invalidate |
 | `site-infra-access-logs-<suffix>-reader` | the operator host's stats job | list and read the log bucket |
 
-The state bucket's own policy backs the roles up, whatever IAM allows: only the apply role and the operator write or delete state objects, and only the operator writes the bootstrap state, the academy state and the tfvars. The signing key's own policy does the same for signing: the account root keeps `kms:*`, and every principal except the site's data role is denied `kms:Sign`, whatever IAM allows. It does not stop an account administrator from changing the key policy; it makes a stray IAM grant useless.
+The state bucket's own policy backs the roles up, whatever IAM allows: only the apply role and the operator write or delete state objects, and only the operator writes the bootstrap state and the tfvars. The signing key's own policy does the same for signing: the account root keeps `kms:*`, and every principal except the site's data role is denied `kms:Sign`, whatever IAM allows. It does not stop an account administrator from changing the key policy; it makes a stray IAM grant useless.
 
-IAM lives in two stacks that only the operator applies: bootstrap, and academy with the three roles of its server ([docs/academy.md](docs/academy.md)). The apply role cannot create, change or attach a role or policy, so nothing that CI runs can widen its own access. `scripts/role-boundaries.sh` checks these limits with the IAM policy simulator after each bootstrap apply.
+All IAM of these sites lives in the bootstrap stack. The Academy has an AWS account of its own, with its own roles, state, and guard rails ([docs/academy.md](docs/academy.md)); no role of this pipeline exists there. The apply role cannot create, change or attach a role or policy, so nothing that CI runs can widen its own access. `scripts/role-boundaries.sh` checks 16 of these limits with the IAM policy simulator after each bootstrap apply.
 
 ### Configuration that stays private
 
@@ -73,12 +73,16 @@ modules/
   cloudflare-access-app/  Cloudflare Access application, Allow policy by email, one-time PIN login
   log-reader-role/     read-only role of the stats job
   academy-server/      one small server for a Node app: network, roles, buckets, first-boot setup, release command
+  academy-account/     base of the Academy's account: state bucket, trust in GitHub's tokens, account settings
+  academy-organization/  the organisation: the Academy's account, guard rails, log, sign-ins
 live/
-  bootstrap/           state bucket, OIDC provider, the IAM roles of CI and the sites (operator only)
+  bootstrap/           state bucket, OIDC provider, every IAM role of CI and the sites (operator only)
   shared/              log bucket
   machinebehavior.io/  the site, with the cutover switches
   chaintraveler.app/   the free offline web app: shell and daily timetable data, one domain_ready switch
   cloudflare-access/   Access in front of the tunnel hostnames (operator only)
+  organization/        top account: the Academy's account, its guard rails, the log, the sign-ins (operator only)
+  academy-base/        base of the Academy's account (operator only)
   academy/             the Academy's server (operator only)
 scripts/
   tf.sh                plan and apply on the operator host (bootstrap, break-glass)

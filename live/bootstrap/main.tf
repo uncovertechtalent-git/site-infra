@@ -1,5 +1,5 @@
-# Bootstrap: everything that other stacks and CI stand on, and the IAM of CI
-# and the sites (the academy stack brings the roles of its own server). Only the operator applies it, with the
+# Bootstrap: everything that other stacks and CI stand on, and every IAM
+# resource in this repository. Only the operator applies it, with the
 # long-lived credentials of the operator host (README, "Break-glass"); CI
 # plans it on pull requests and never applies it. The CI apply role has no
 # IAM permission at all, so nothing CI runs can widen its own access.
@@ -28,7 +28,7 @@ module "state_bucket" {
   bucket_name             = var.state_bucket_name
   writer_principal_arns   = [module.terraform_ci_roles.apply_role_arn]
   operator_principal_arns = var.operator_principal_arns
-  operator_only_keys      = ["site-infra/bootstrap.tfstate*", "site-infra/academy.tfstate*", "site-infra/tfvars/*"]
+  operator_only_keys      = ["site-infra/bootstrap.tfstate*", "site-infra/tfvars/*"]
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -45,7 +45,6 @@ module "terraform_ci_roles" {
   github_repository_id   = var.github_repository_id
   apply_environment      = var.apply_environment
   state_bucket_name      = module.state_bucket.bucket_name
-  protected_state_keys   = ["bootstrap.tfstate", "academy.tfstate"]
   managed_bucket_names   = concat([var.log_bucket_name], [for s in values(var.sites) : s.bucket_name])
   hosted_zone_ids        = distinct([for s in values(var.sites) : s.zone_id])
   read_only_bucket_names = compact([var.house_backup_bucket_name])

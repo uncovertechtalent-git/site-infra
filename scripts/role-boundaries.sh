@@ -35,7 +35,6 @@ expect deny  "$plan"   s3:PutObject                     "arn:aws:s3:::$state/sit
 expect deny  "$plan"   route53:ChangeResourceRecordSets "arn:aws:route53:::hostedzone/$zone"                "plan changes no record"
 expect allow "$apply"  s3:PutObject                     "arn:aws:s3:::$state/site-infra/shared.tfstate"     "apply writes a site or shared state"
 expect deny  "$apply"  s3:PutObject                     "arn:aws:s3:::$state/site-infra/bootstrap.tfstate"  "apply never writes the bootstrap state"
-expect deny  "$apply"  s3:PutObject                     "arn:aws:s3:::$state/site-infra/academy.tfstate"    "apply never writes the state of the server"
 expect deny  "$apply"  s3:PutObject                     "arn:aws:s3:::$state/site-infra/tfvars/shared.tfvars" "apply never writes the tfvars"
 expect deny  "$apply"  s3:PutBucketPolicy               "arn:aws:s3:::$state"                               "apply never changes the state bucket"
 expect allow "$apply"  s3:PutBucketPolicy               "arn:aws:s3:::$site"                                "apply manages the site bucket"

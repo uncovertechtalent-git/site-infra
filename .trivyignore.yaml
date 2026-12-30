@@ -8,6 +8,7 @@ misconfigurations:
       - "modules/static-site/main.tf"
       - "modules/house-backup/main.tf"
       - "modules/academy-server/storage.tf"
+      - "modules/academy-organization/log.tf"
     statement: >-
       SSE-S3 (AES256) encrypts every object at rest. A customer managed KMS key
       would add a second access check, but access is already limited by the
@@ -22,6 +23,7 @@ misconfigurations:
       - "modules/static-site/main.tf"
       - "modules/house-backup/main.tf"
       - "modules/academy-server/storage.tf"
+      - "modules/academy-organization/log.tf"
     statement: >-
       No S3 server access logging. Reads of the site bucket arrive only through
       CloudFront, whose access logs are on. Logging the log bucket into itself
@@ -65,3 +67,15 @@ misconfigurations:
     statement: >-
       No flow logs: they record the full address of every visitor, and this
       server keeps none.
+  - id: AWS-0015
+    paths:
+      - "modules/academy-organization/log.tf"
+    statement: >-
+      SSE-S3 like every other bucket here. The log lies in an account without a
+      workload, only the trail writes it, and file validation shows a change.
+  - id: AWS-0162
+    paths:
+      - "modules/academy-organization/log.tf"
+    statement: >-
+      No second copy in CloudWatch Logs. The log is read after the fact, from
+      the bucket; the server has its own check from outside.

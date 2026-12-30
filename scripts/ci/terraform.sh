@@ -49,11 +49,11 @@ export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 unset creds token
 echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
 
-# bootstrap first, shared second, then the sites. Two stacks are the operator's
-# alone: cloudflare-access (CI does not hold that provider's token) and academy
-# (it brings IAM roles, and the apply role has no IAM permission). CI validates
-# and tests them (ci.yml) and never plans them.
-operator_only=" academy cloudflare-access "
+# bootstrap first, shared second, then the sites. Four stacks are the operator's
+# alone: cloudflare-access (CI does not hold that provider's token), and
+# organization, academy-base and academy (other accounts, where no role of CI
+# exists). CI validates and tests them (ci.yml) and never plans them.
+operator_only=" academy academy-base cloudflare-access organization "
 stacks=(bootstrap shared)
 for d in "$root"/live/*/; do
   s="$(basename "$d")"
@@ -100,7 +100,7 @@ for stack in "${stacks[@]}"; do
 done
 
 if [ "$mode" = plan ]; then
-  printf '%s\n' "The bootstrap stack holds IAM and the state bucket; the operator applies it (README, \"Break-glass\"). The academy and cloudflare-access stacks are the operator's too and are not planned here. Merging applies the other stacks after approval in the production environment." >> "$summary"
+  printf '%s\n' "The bootstrap stack holds IAM and the state bucket; the operator applies it (README, \"Break-glass\"). The academy, academy-base, organization and cloudflare-access stacks are the operator's too and are not planned here. Merging applies the other stacks after approval in the production environment." >> "$summary"
 fi
 cat "$summary"
 cat "$summary" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

@@ -1,6 +1,6 @@
-# The Academy's server. Operator-applied, like bootstrap: it brings roles of its
-# own, and the CI apply role has no IAM permission. CI validates and tests it
-# and never plans it. Host name, bucket names, repository of the app, settings
+# The Academy's server, in the Academy's own account. Applied by the operator in
+# a sign-in that the owner approves. CI validates and tests it and never plans
+# it: no role of CI exists in that account. The academy-base stack comes first. Host name, bucket names, repository of the app, settings
 # and the public backup key are in the operator's tfvars.
 # Runbook: docs/academy.md.
 

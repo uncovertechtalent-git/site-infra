@@ -5,6 +5,10 @@
 # stay in ${SITE_INFRA_CONFIG:-~/.config/site-infra}: backend.hcl (state
 # bucket) and <stack>.tfvars (account id, zone ids, bucket names).
 #
+# A stack in an account of its own has two more files there:
+#   <stack>.backend.hcl  its state bucket, used instead of backend.hcl
+#   <stack>.profile      name of the AWS profile with the sign-in for that account
+#
 #   scripts/tf.sh <stack> plan [args]  saved plan + counts-only summary for the pull request;
 #                                      args go to terraform plan (-replace=..., -target=...)
 #   scripts/tf.sh <stack> apply        applies the saved plan, nothing else
@@ -26,8 +30,24 @@ conf="${SITE_INFRA_CONFIG:-$HOME/.config/site-infra}"
 plans="${SITE_INFRA_PLANS:-$HOME/.cache/site-infra}"
 [ -d "$dir" ] || { echo "no stack live/$stack" >&2; exit 2; }
 
+backend="$conf/backend.hcl" own_account=no
+if [ -f "$conf/$stack.backend.hcl" ]; then backend="$conf/$stack.backend.hcl" own_account=yes; fi
+if [ -f "$conf/$stack.profile" ]; then
+  AWS_PROFILE="$(tr -d '[:space:]' < "$conf/$stack.profile")"
+  export AWS_PROFILE
+fi
+# These stacks never fall back to the state bucket or the credentials of another account.
+case "$stack" in
+  organization | academy-base | academy)
+    if [ "$own_account" = no ] || [ -z "${AWS_PROFILE:-}" ]; then
+      echo "$stack needs $stack.backend.hcl and $stack.profile in $conf" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 tf() { terraform -chdir="$dir" "$@"; }
-init() { tf init -input=false -lockfile=readonly -backend-config="$conf/backend.hcl" >/dev/null; }
+init() { tf init -input=false -lockfile=readonly -backend-config="$backend" >/dev/null; }
 
 case "$action" in
   plan)
@@ -55,6 +75,7 @@ case "$action" in
     tf output
     ;;
   push-vars)
+    [ "$own_account" = no ] || { echo "CI never plans $stack; its tfvars stay here" >&2; exit 1; }
     bucket="$(sed -n 's/^bucket *= *"\(.*\)"$/\1/p' "$conf/backend.hcl")"
     aws s3 cp --only-show-errors --sse AES256 "$conf/$stack.tfvars" "s3://$bucket/site-infra/tfvars/$stack.tfvars"
     echo "pushed $stack.tfvars"

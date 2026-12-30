@@ -2,23 +2,23 @@
 #
 #   server    the machine: reached through Session Manager and Run Command,
 #             reads packages, adds backups
-#   packer    the app repository's main branch: adds packages
+#   packing    the app repository's main branch: adds packages
 #   release   one GitHub environment of this repository, with a reviewer: runs
 #             the release command on this server
 
 locals {
   token = "token.actions.githubusercontent.com"
   subjects = {
-    packer  = "${local.repository_subject.packer}:ref:refs/heads/main"
+    packing = "${local.repository_subject.packing}:ref:refs/heads/main"
     release = "${local.repository_subject.release}:environment:${var.release_environment}"
   }
   # GitHub's immutable subject: names with their numeric ids.
   repository_subject = {
-    for k, r in { packer = var.app_repository, release = var.release_repository } :
+    for k, r in { packing = var.app_repository, release = var.release_repository } :
     k => "repo:${split("/", r.name)[0]}@${r.owner_id}/${split("/", r.name)[1]}@${r.id}"
   }
   role_policies = {
-    packer = [
+    packing = [
       {
         Sid      = "AddPackages"
         Effect   = "Allow"

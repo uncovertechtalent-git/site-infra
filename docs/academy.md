@@ -1,6 +1,6 @@
 # The Academy's server
 
-One small server at AWS in Frankfurt for one Node app with one SQLite file. The stack is `live/academy`, the module `modules/academy-server`. The operator applies it by hand; CI validates and tests it.
+One small server at AWS in Frankfurt for one Node app with one SQLite file. The stack is `live/academy`, the module `modules/academy-server`. It runs in an AWS account of its own (see "Accounts"). The operator applies it by hand; CI validates and tests it.
 
 ## What it is
 
@@ -19,10 +19,10 @@ One small server at AWS in Frankfurt for one Node app with one SQLite file. The 
 | Role | Trusted by | May |
 |---|---|---|
 | `academy-server` | the machine | be managed by Systems Manager, read packages, add backups |
-| `academy-github-packer` | the main branch of the app's repository | add packages |
+| `academy-github-packing` | the main branch of the app's repository | add packages |
 | `academy-github-release` | the `academy-production` environment of this repository, which has a required reviewer | run the release command on this server and read its state |
 
-No role can overwrite or delete in either bucket. The bucket policy refuses an upload to a name that exists, whoever sends it.
+None of these roles can overwrite or delete in either bucket. The bucket policy refuses an upload to a name that exists, whoever sends it.
 
 ## A new version
 
@@ -68,20 +68,73 @@ In a Session Manager session on the server:
 | `sudo academy founder` | makes the founder account |
 | `sudo academy second-factor` | sets up the founder's second factor |
 
-Session logging stays off in the Session Manager preferences: a password or the second factor would end up in the log.
+Nothing typed in a window is recorded: a password or the second factor would end up in the log. `live/academy-base` sets that.
+
+## Accounts
+
+The Academy has an AWS account of its own, inside an organisation whose top account holds no workload.
+
+| Account | Holds | Stacks |
+|---|---|---|
+| Top account | the organisation, the guard rails, the log of sign-ins and changes, the access rights | `live/organization` |
+| Academy | the server, its packages, its backups | `live/academy-base`, then `live/academy` |
+
+No role of CI exists in these accounts. CI validates and tests the three stacks and never plans them.
+
+### Who signs in
+
+Through AWS IAM Identity Center, with a passkey. There are no users, no access keys, and no root password in the Academy's account.
+
+| Sign-in | May |
+|---|---|
+| `AcademyChange` | change the account, inside the guard rails. The owner approves each sign-in in the browser |
+| `AcademyRead` | read the configuration and the Terraform state, for plans and checks. Refused every backup file |
+
+The rights end after an hour. The sign-in behind them is set to an hour too (Identity Center, Settings, Authentication, Session duration), and a Session Manager window closes after an hour or 15 quiet minutes.
+
+### Guard rails
+
+Service control policies on the Academy's account. They bind its administrator and its root user as well. Only the top account can lift them. AWS's own service-linked roles are not bound.
+
+| Rule | From |
+|---|---|
+| One region, apart from the services that AWS runs for all regions | the first day |
+| No user, no access key, no password | the first day |
+| No copy of the disk: no snapshot, no image, no copied volume, no export | the first day |
+| The log of sign-ins and changes stays on | the first day |
+| The account stays in the organisation | the first day |
+| Nobody deletes a backup file or changes the rules of the backup bucket | the first apply of the server |
+| The admin role that AWS makes by itself does nothing | the first apply of the server |
+
+The log records sign-ins and changes for a year. Reading a single file and typing in a window on the server are not in it.
+
+A backup file can therefore not be deleted early from within the account. The owner lifts the rule from the top account when it has to be.
 
 ## Apply
 
-Settings are in `~/.config/site-infra/academy.tfvars` on the operator host (`live/academy/variables.tf` lists them). The environment `academy-production`, with its required reviewer and limited to `main`, exists before the first apply, because the release role trusts it by name.
+Settings are in the operator's configuration folder (`live/<stack>/variables.tf` lists them). Each of the three stacks needs three files there: `<stack>.tfvars`, `<stack>.backend.hcl` with its own state bucket, and `<stack>.profile` with the name of its sign-in. `scripts/tf.sh` refuses to run them without. The top account is never signed in to from the operator host.
+
+The GitHub environment `academy-production`, with its required reviewer and limited to `main`, exists before the first apply of the server, because the release role trusts it by name.
+
+The first time, in this order:
+
+1. **By hand in the top account:** create the organisation in the console, switch on Identity Center in the region of the server, make the users.
+2. **`live/organization`,** with `server_is_built = false`. Its state bucket is made by hand first: private, versioned, encrypted.
+3. **Try each guard rail** in the Academy's account: another region, an access key, a snapshot, the log.
+4. **`live/academy-base`.** Its bucket holds its own state, so the first run uses local state, the same way as the bootstrap stack (README, "Bootstrap").
+5. **`live/academy`.**
+6. **`live/organization` again,** with `server_is_built = true`. Try to delete a backup file and to change the expiry.
+7. **Delete the automatic admin role,** set `automatic_role_exists = false`, and apply `live/academy-base`.
 
 ```bash
-scripts/tf.sh bootstrap plan
-scripts/tf.sh bootstrap apply
-scripts/role-boundaries.sh
 scripts/tf.sh academy plan
 scripts/tf.sh academy apply
 ```
 
+A change to the rules of the backup bucket goes through the top account: `server_is_built = false`, the change, then `true` again.
+
 A change to the setup or to a setting builds the machine again: the plan shows one instance replaced and the data disk kept. The address stays the same. The site is away for a few minutes, and the version that ran before starts by itself.
 
 Before the machine is replaced, run `sudo academy backup`.
+
+Once a month: list the backup bucket and see that nothing is older than 30 days. AWS deletes expired files with a delay and names no latest time.

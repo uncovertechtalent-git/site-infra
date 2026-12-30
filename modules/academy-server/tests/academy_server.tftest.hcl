@@ -107,7 +107,7 @@ run "who_may_pack_and_who_may_release" {
   command = apply
 
   assert {
-    condition     = jsondecode(aws_iam_role.github["packer"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example@1/app@2:ref:refs/heads/main"
+    condition     = jsondecode(aws_iam_role.github["packing"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example@1/app@2:ref:refs/heads/main"
     error_message = "Packages come from the main branch of the app repository only."
   }
 
@@ -117,8 +117,8 @@ run "who_may_pack_and_who_may_release" {
   }
 
   assert {
-    condition     = toset(flatten([for s in jsondecode(aws_iam_role_policy.github["packer"].policy).Statement : s.Action])) == toset(["s3:PutObject"])
-    error_message = "The packer adds packages, nothing else."
+    condition     = toset(flatten([for s in jsondecode(aws_iam_role_policy.github["packing"].policy).Statement : s.Action])) == toset(["s3:PutObject"])
+    error_message = "The packing job adds packages, nothing else."
   }
 
   assert {

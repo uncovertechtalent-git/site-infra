@@ -8,9 +8,9 @@ output "instance_id" {
   value       = module.server.instance_id
 }
 
-output "packer_role_arn" {
-  description = "Secret AWS_PACKER_ROLE_ARN of the app repository."
-  value       = module.server.packer_role_arn
+output "packing_role_arn" {
+  description = "Secret AWS_PACKING_ROLE_ARN of the app repository."
+  value       = module.server.packing_role_arn
 }
 
 output "release_role_arn" {

@@ -5,7 +5,7 @@
 #
 #   network.tf   VPC with one public subnet; ports 80 and 443 in, nothing else
 #   storage.tf   data disk, package bucket, backup bucket (add only, 28 days)
-#   iam.tf       role of the server, role of the packer, role of the release
+#   iam.tf       role of the server, role of the packing job, role of the release
 #   release.tf   the one command the release role may run
 #   setup.tf     what the machine installs and writes at first boot
 
