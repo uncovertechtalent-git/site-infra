@@ -27,3 +27,8 @@ output "release_role_arn" {
   description = "Secret AWS_RELEASE_ROLE_ARN of the environment academy-production."
   value       = module.server.release_role_arn
 }
+
+output "github_subjects" {
+  description = "The two callers with a token of GitHub: the same as github_subjects in the organization stack."
+  value       = module.server.github_subjects
+}

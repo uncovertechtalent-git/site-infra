@@ -19,7 +19,7 @@ locals {
 
 resource "aws_organizations_organization" "this" {
   feature_set          = "ALL"
-  enabled_policy_types = ["RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
+  enabled_policy_types = ["RESOURCE_CONTROL_POLICY", "S3_POLICY", "SERVICE_CONTROL_POLICY"]
   aws_service_access_principals = [
     "cloudtrail.amazonaws.com",
     "iam.amazonaws.com",
@@ -61,5 +61,5 @@ resource "aws_organizations_account" "academy" {
   }
 
   # The guard rails are on the unit before the account moves in.
-  depends_on = [aws_organizations_policy_attachment.always]
+  depends_on = [aws_organizations_policy_attachment.first_day]
 }

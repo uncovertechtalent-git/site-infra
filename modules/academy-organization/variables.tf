@@ -49,6 +49,16 @@ variable "read_user" {
   }
 }
 
+variable "github_subjects" {
+  description = "The two callers with a token of GitHub, exactly as in the roles of the server: main branch of the app's repository, release environment. Output github_subjects of the academy stack."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.github_subjects) == 2 && alltrue([for s in var.github_subjects : can(regex("^repo:[^*?/@]+@[0-9]+/[^*?/@]+@[0-9]+:(ref:refs/heads/main|environment:[A-Za-z0-9_-]+)$", s))])
+    error_message = "Two subjects with GitHub's fixed ids and without a wildcard."
+  }
+}
+
 variable "backups_locked" {
   description = "True after the first apply of the server: nobody deletes a backup or changes the rules of its bucket."
   type        = bool

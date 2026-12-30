@@ -20,6 +20,7 @@ module "academy" {
   log_bucket_name       = var.log_bucket_name
   change_user           = var.change_user
   read_user             = var.read_user
+  github_subjects       = var.github_subjects
   backups_locked        = var.backups_locked
   set_up_done           = var.set_up_done
 }

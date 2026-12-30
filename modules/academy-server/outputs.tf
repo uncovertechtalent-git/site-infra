@@ -28,6 +28,11 @@ output "release_role_arn" {
   value       = aws_iam_role.github["release"].arn
 }
 
+output "github_subjects" {
+  description = "The two callers with a token of GitHub, for the guard rail in the organization stack."
+  value       = values(local.subjects)
+}
+
 output "release_document" {
   description = "Name of the release command."
   value       = aws_ssm_document.release.name

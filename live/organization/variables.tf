@@ -60,6 +60,11 @@ variable "read_user" {
   type        = string
 }
 
+variable "github_subjects" {
+  description = "The two callers with a token of GitHub, with their fixed ids. Set in local tfvars; the academy stack puts out the same two."
+  type        = list(string)
+}
+
 variable "backups_locked" {
   description = "Set to true after the first apply of the academy stack."
   type        = bool

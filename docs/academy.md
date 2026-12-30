@@ -102,14 +102,32 @@ Policies of the organisation on the Academy's account. They bind its administrat
 | Only the services that the server needs | the first day |
 | No user, no access key, no password | the first day |
 | No copy of the disk: no snapshot, no image, no copied volume, no export | the first day |
+| No public bucket: the organisation sets the block for every bucket, and nobody in the account can lift it | the first day |
+| GitHub's tokens: only the packing job and the release get in, whatever a role says about whom it trusts | the first day |
 | The log of sign-ins and changes stays on | the first day |
 | The account stays in the organisation | the first day |
-| Nobody deletes a backup file or changes the rules of the backup bucket | the first apply of the server (`backups_locked`) |
+| Nobody deletes a backup file, changes the rules of the backup bucket, or touches the public access block of any bucket | the first apply of the server (`backups_locked`) |
 | The admin role that AWS makes by itself does nothing, and no other account takes over a role or reads a bucket | the end of the set-up (`set_up_done`), and it stays on |
+
+The rule about the disk closes copies of it. Whoever is in an approved sign-in for changes can open a window on the server and read the live data there.
+
+"No other account reads a bucket" covers requests without any sign-in too: AWS gives them the account name `anonymous`, which is not the Academy's number. That is a second lock behind the public access block.
+
+While `backups_locked` or `set_up_done` is off, every plan and every apply of `live/organization` ends with a warning that says so.
 
 The log records sign-ins and changes for a year. Reading a single file and typing in a window on the server are not in it.
 
 A backup file can therefore not be deleted early from within the account. The owner lifts the rule from the top account when it has to be.
+
+### The way back
+
+If the everyday sign-in fails, or a repair needs the automatic admin role:
+
+1. Sign in to the top account and apply `live/organization` with `set_up_done = false`. The plan warns from now on.
+2. Repair. The automatic role works again if it still exists. If it was deleted, a new sign-in is assigned from Identity Center in the top account; that needs nothing in the Academy's account.
+3. Apply `live/organization` with `set_up_done = true`, and see that the warning is gone.
+
+The rules from the first day and the lock on the backups stay on all the while.
 
 ## Apply
 
@@ -129,7 +147,7 @@ The GitHub environment `academy-production`, with its required reviewer and limi
 The first time, in this order:
 
 1. **By hand in the top account.** Create the organisation in the console. Switch on Identity Center in the region of the server. In its settings: a second factor at every sign-in, passkeys and security keys only, session duration one hour. Make three users: one for the top account, with full rights for one hour, and the two of the Academy's account.
-2. **`live/organization`,** with both switches off. Its state bucket is made by hand first: private, versioned, encrypted. The plan must not take away a trusted service that the console switched on; add it to the list in the module if it does.
+2. **`live/organization`,** with both switches off. `github_subjects` are the two callers from "Roles" with GitHub's fixed ids; `live/academy` puts out the same two later, to compare. Its state bucket is made by hand first: private, versioned, encrypted. The plan must not take away a trusted service that the console switched on; add it to the list in the module if it does.
 3. **`live/academy-base`,** through the automatic admin role. Its bucket holds its own state, so the first run uses local state:
 
    ```bash
@@ -143,9 +161,10 @@ The first time, in this order:
    ```
 
 4. **Try both sign-ins,** then `live/organization` with `set_up_done = true`. Delete the automatic admin role, set `automatic_role_exists = false`, and apply `live/academy-base`.
-5. **Try each guard rail** in the Academy's account: another region, another service, an access key, a snapshot, the log, a role that trusts another account.
+5. **Try each guard rail** in the Academy's account: another region, another service, an access key, a snapshot, the log, the account's public access block, a role that trusts another account, a role that trusts another repository.
 6. **`live/academy`,** the server.
-7. **`live/organization`** with `backups_locked = true`. Try to delete a backup file and to change the expiry.
+7. **`live/organization`** with `backups_locked = true`. Try to delete a backup file, to change the expiry, and to lift a bucket's public access block.
+8. **Before the first learner:** `backups_locked` and `set_up_done` are both on, and the plan of `live/organization` shows no warning.
 
 ```bash
 scripts/tf.sh academy plan
@@ -158,4 +177,7 @@ A change to the setup or to a setting builds the machine again: the plan shows o
 
 Before the machine is replaced, run `sudo academy backup`.
 
-Once a month: list the backup bucket and see that nothing is older than 30 days. AWS deletes expired files with a delay and names no latest time.
+Once a month:
+
+- Plan `live/organization`. It shows no change and no warning, so both switches are on.
+- List the backup bucket and see that nothing is older than 30 days. AWS deletes expired files with a delay and names no latest time.

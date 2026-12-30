@@ -42,15 +42,27 @@ variables {
   log_bucket_name       = "example-log"
   change_user           = "owner"
   read_user             = "desk"
-  backups_locked        = false
-  set_up_done           = false
+  backups_locked        = true
+  set_up_done           = true
+  github_subjects = [
+    "repo:example@1111/app@2222:ref:refs/heads/main",
+    "repo:example@1111/infra@3333:environment:academy-production",
+  ]
 }
 
 run "guard_rails_from_the_first_day" {
   command = apply
 
+  variables {
+    backups_locked = false
+    set_up_done    = false
+  }
+
+  # The plan warns while a switch is off.
+  expect_failures = [check.every_guard_rail_is_on]
+
   assert {
-    condition     = toset([for s in local.always.Statement : s.Sid]) == toset(["OneRegion", "TheLogStaysOn", "OnlyTheseServices", "NoStoredKeys", "NoCopyOfTheDisk", "NoSideDoorToABucket", "StaysInTheOrganisation"]) && alltrue([for s in local.always.Statement : s.Effect == "Deny" && s.Resource == "*"])
+    condition     = toset([for s in local.always.Statement : s.Sid]) == toset(["OneRegion", "TheLogStaysOn", "OnlyTheseServices", "NoStoredKeys", "NoCopyOfTheDisk", "NoSideDoorToABucket", "NoPublicBucketInTheAccount", "StaysInTheOrganisation"]) && alltrue([for s in local.always.Statement : s.Effect == "Deny" && s.Resource == "*"])
     error_message = "All of them deny, for everything."
   }
 
@@ -72,7 +84,7 @@ run "guard_rails_from_the_first_day" {
   assert {
     condition = !anytrue([
       for a in concat(local.outside_the_region, local.in_the_region) :
-      contains(["backup", "cognito-identity", "datasync", "dlm", "drs", "ebs", "ec2-instance-connect", "guardduty", "inspector2", "iot", "lambda", "mgn", "ram", "rolesanywhere"], split(":", a)[0])
+      contains(["access-analyzer", "backup", "cognito-identity", "datasync", "dlm", "drs", "ebs", "ec2-instance-connect", "guardduty", "inspector2", "iot", "lambda", "mgn", "ram", "rolesanywhere"], split(":", a)[0])
     ])
     error_message = "No service that copies a disk with a role of its own, hands out access, or runs code."
   }
@@ -88,12 +100,12 @@ run "guard_rails_from_the_first_day" {
   }
 
   assert {
-    condition     = aws_organizations_policy_attachment.always.target_id == aws_organizations_organizational_unit.academy.id && aws_organizations_account.academy.parent_id == aws_organizations_organizational_unit.academy.id
+    condition     = keys(aws_organizations_policy_attachment.first_day) == ["always", "no_public_bucket", "only_our_github_callers"] && alltrue([for a in aws_organizations_policy_attachment.first_day : a.target_id == aws_organizations_organizational_unit.academy.id]) && aws_organizations_account.academy.parent_id == aws_organizations_organizational_unit.academy.id
     error_message = "The rules hang on the unit that the account is in."
   }
 
   assert {
-    condition     = alltrue([for p in concat([local.always], [for s in values(local.switched) : s.content]) : length(jsonencode(p)) < 5120])
+    condition     = alltrue([for p in concat([for s in values(local.from_the_first_day) : s.content], [for s in values(local.switched) : s.content]) : length(jsonencode(p)) < 5120])
     error_message = "Short enough for every kind of policy."
   }
 
@@ -103,12 +115,86 @@ run "guard_rails_from_the_first_day" {
   }
 }
 
+run "no_public_bucket_from_the_first_day" {
+  command = apply
+
+  assert {
+    condition     = aws_organizations_policy.first_day["no_public_bucket"].type == "S3_POLICY" && jsondecode(aws_organizations_policy.first_day["no_public_bucket"].content).s3_attributes.public_access_block_configuration["@@assign"] == "all"
+    error_message = "All four parts of the block, for every bucket, set above the account."
+  }
+
+  assert {
+    condition     = contains(aws_organizations_organization.this.enabled_policy_types, "S3_POLICY")
+    error_message = "The organisation has this kind of policy switched on."
+  }
+
+  assert {
+    condition     = one([for s in local.always.Statement : s if s.Sid == "NoPublicBucketInTheAccount"]).Action == "s3:PutAccountPublicAccessBlock"
+    error_message = "Nobody in the account changes the account's setting."
+  }
+
+  assert {
+    condition     = one([for s in local.backups_locked.Statement : s if s.Sid == "NoBucketOpensItsBlock"]).Action == "s3:PutBucketPublicAccessBlock" && one([for s in local.backups_locked.Statement : s if s.Sid == "NoBucketOpensItsBlock"]).Resource == "*"
+    error_message = "Nor a bucket's own setting, on any bucket, once the buckets are made."
+  }
+}
+
+run "github_tokens_of_strangers_are_refused" {
+  command = apply
+
+  assert {
+    condition     = aws_organizations_policy.first_day["only_our_github_callers"].type == "RESOURCE_CONTROL_POLICY" && one(local.only_our_github_callers.Statement).Effect == "Deny" && one(local.only_our_github_callers.Statement).Action == "sts:AssumeRoleWithWebIdentity" && one(local.only_our_github_callers.Statement).Principal == "*"
+    error_message = "The kind of policy that binds callers from outside, for this one call."
+  }
+
+  # The rule worked out for each token as AWS does it: both conditions must hold
+  # for the deny, and StringNotEquals compares exactly. null: no such key.
+  assert {
+    condition = alltrue([
+      for token in [
+        { sub = "repo:example@1111/app@2222:ref:refs/heads/main", refused = false },
+        { sub = "repo:example@1111/infra@3333:environment:academy-production", refused = false },
+        { sub = "repo:stranger@9999/app@8888:ref:refs/heads/main", refused = true },
+        { sub = "repo:example@9999/app@2222:ref:refs/heads/main", refused = true },
+        { sub = "repo:example@1111/app@2222:ref:refs/heads/other", refused = true },
+        { sub = "repo:example@1111/app@2222:pull_request", refused = true },
+        { sub = "repo:example@1111/infra@3333:ref:refs/heads/main", refused = true },
+        { sub = "repo:example/app:ref:refs/heads/main", refused = true },
+        { sub = null, refused = false },
+      ] :
+      token.refused == alltrue([
+        one(local.only_our_github_callers.Statement).Condition.Null["token.actions.githubusercontent.com:sub"] == tostring(token.sub == null),
+        !contains([for s in one(local.only_our_github_callers.Statement).Condition.StringNotEquals["token.actions.githubusercontent.com:sub"] : s], token.sub == null ? "" : token.sub),
+      ])
+    ])
+    error_message = "Our two callers pass, every other token of GitHub is refused, and a call without one is left alone."
+  }
+}
+
+run "a_subject_with_a_wildcard_is_refused" {
+  command = plan
+  variables {
+    github_subjects = ["repo:example@1111/*", "repo:example@1111/infra@3333:environment:academy-production"]
+  }
+  expect_failures = [var.github_subjects]
+}
+
+run "a_subject_without_fixed_ids_is_refused" {
+  command = plan
+  variables {
+    github_subjects = ["repo:example/app:ref:refs/heads/main", "repo:example@1111/infra@3333:environment:academy-production"]
+  }
+  expect_failures = [var.github_subjects]
+}
+
 run "backups_are_locked_after_the_first_apply" {
   command = apply
 
   variables {
-    backups_locked = true
+    set_up_done = false
   }
+
+  expect_failures = [check.every_guard_rail_is_on]
 
   assert {
     condition     = keys(aws_organizations_policy_attachment.switched) == ["backups_locked"]
@@ -116,12 +202,12 @@ run "backups_are_locked_after_the_first_apply" {
   }
 
   assert {
-    condition     = length(setsubtract(["s3:DeleteBucket", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock"], one(local.backups_locked.Statement).Action)) == 0
+    condition     = length(setsubtract(["s3:DeleteBucket", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock"], one([for s in local.backups_locked.Statement : s if s.Sid == "BackupsStay"]).Action)) == 0
     error_message = "No file goes and no rule changes."
   }
 
   assert {
-    condition     = toset(one(local.backups_locked.Statement).Resource) == toset(["arn:aws:s3:::example-backups", "arn:aws:s3:::example-backups/*"])
+    condition     = toset(one([for s in local.backups_locked.Statement : s if s.Sid == "BackupsStay"]).Resource) == toset(["arn:aws:s3:::example-backups", "arn:aws:s3:::example-backups/*"])
     error_message = "The bucket and everything in it, no other bucket."
   }
 }
@@ -130,8 +216,10 @@ run "after_the_set_up_nobody_comes_in_from_outside" {
   command = apply
 
   variables {
-    set_up_done = true
+    backups_locked = false
   }
+
+  expect_failures = [check.every_guard_rail_is_on]
 
   assert {
     condition     = keys(aws_organizations_policy_attachment.switched) == ["nobody_from_outside", "set_up_done"]
@@ -144,8 +232,8 @@ run "after_the_set_up_nobody_comes_in_from_outside" {
   }
 
   assert {
-    condition     = one(local.nobody_from_outside.Statement).Condition.StringNotEqualsIfExists["aws:PrincipalAccount"] == "222222222222" && contains(one(local.nobody_from_outside.Statement).Action, "sts:AssumeRole")
-    error_message = "Only principals of this account take over a role in it."
+    condition     = one(local.nobody_from_outside.Statement).Condition.StringNotEqualsIfExists["aws:PrincipalAccount"] == "222222222222" && toset(one(local.nobody_from_outside.Statement).Action) == toset(["s3:*", "sts:AssumeRole"])
+    error_message = "Only principals of this account take over a role in it or reach a bucket. An anonymous request is refused too: its account is \"anonymous\"."
   }
 
   assert {

@@ -16,11 +16,6 @@ run "account_settings" {
     condition     = aws_iam_openid_connect_provider.github.url == "https://token.actions.githubusercontent.com" && toset(aws_iam_openid_connect_provider.github.client_id_list) == toset(["sts.amazonaws.com"])
     error_message = "GitHub's issuer, for AWS only."
   }
-
-  assert {
-    condition     = aws_s3_account_public_access_block.this.block_public_policy && aws_s3_account_public_access_block.this.restrict_public_buckets && aws_s3_account_public_access_block.this.block_public_acls && aws_s3_account_public_access_block.this.ignore_public_acls
-    error_message = "No bucket of the account can be public."
-  }
 }
 
 run "a_window_on_the_server_lasts_an_hour_and_is_not_recorded" {

@@ -2,7 +2,8 @@
 #
 #   Service control policies   the most that anybody in the account can do, its
 #                              administrator and its root user too
-#   Resource control policy    who from outside may touch what is in the account
+#   Resource control policies  who from outside may touch what is in the account
+#   Amazon S3 policy           no public bucket, set above the account
 #
 # AWS's own service-linked roles are not bound by them. That is why the account
 # may use only the services on a short list: a service that is not on it cannot
@@ -23,16 +24,15 @@ locals {
     "invoicing:*", "notifications:*", "notifications-contacts:*",
     "organizations:*", "payments:*", "pricing:*",
     "s3:GetAccountPublicAccessBlock", "s3:GetBucketLocation",
-    "s3:ListAllMyBuckets", "s3:PutAccountPublicAccessBlock",
+    "s3:ListAllMyBuckets",
     "sso:*", "sts:*", "support:*", "supportplans:*",
     "tag:GetResources", "tax:*", "trustedadvisor:*",
   ]
 
   # What the server, its operators and Terraform need in the region.
   in_the_region = [
-    "access-analyzer:*", "cloudtrail:*", "cloudwatch:*", "ec2:*",
-    "ec2messages:*", "kms:*", "logs:*", "s3:*", "servicequotas:*",
-    "ssm:*", "ssmmessages:*",
+    "cloudtrail:*", "cloudwatch:*", "ec2:*", "ec2messages:*", "kms:*",
+    "logs:*", "s3:*", "servicequotas:*", "ssm:*", "ssmmessages:*",
   ]
 
   always = {
@@ -63,7 +63,7 @@ locals {
       {
         Sid      = "NoStoredKeys"
         Effect   = "Deny"
-        Action   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateSAMLProvider", "iam:CreateUser"]
+        Action   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateSAMLProvider", "iam:CreateUser", "iam:UpdateSAMLProvider"]
         Resource = "*"
       },
       {
@@ -89,6 +89,14 @@ locals {
         Resource = "*"
       },
       {
+        # The organisation sets it (no_public_bucket below). Nobody in the
+        # account needs to, Terraform neither.
+        Sid      = "NoPublicBucketInTheAccount"
+        Effect   = "Deny"
+        Action   = "s3:PutAccountPublicAccessBlock"
+        Resource = "*"
+      },
+      {
         Sid      = "StaysInTheOrganisation"
         Effect   = "Deny"
         Action   = ["account:CloseAccount", "organizations:LeaveOrganization"]
@@ -97,9 +105,43 @@ locals {
     ]
   }
 
+  # Above the account's own setting and every bucket's: S3 takes the strictest.
+  # So a bucket that Terraform makes is closed before its own block is set, and
+  # switching a bucket's own block off opens nothing.
+  no_public_bucket = {
+    s3_attributes = { public_access_block_configuration = { "@@assign" = "all" } }
+  }
+
+  # GitHub gives tokens to every repository in the world. Whatever a role in the
+  # account says about whom it trusts, only these two callers get in. Calls
+  # that carry no token of GitHub are left alone; NoOtherIssuer covers those.
+  only_our_github_callers = {
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "OnlyOurTwoCallers"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "sts:AssumeRoleWithWebIdentity"
+        Resource  = "*"
+        Condition = {
+          Null            = { "token.actions.githubusercontent.com:sub" = "false" }
+          StringNotEquals = { "token.actions.githubusercontent.com:sub" = var.github_subjects }
+        }
+      },
+    ]
+  }
+
   backups_locked = {
     Version = "2012-10-17"
     Statement = [
+      {
+        # From here on every bucket is made, and its own block stays on as well.
+        Sid      = "NoBucketOpensItsBlock"
+        Effect   = "Deny"
+        Action   = "s3:PutBucketPublicAccessBlock"
+        Resource = "*"
+      },
       {
         Sid    = "BackupsStay"
         Effect = "Deny"
@@ -145,6 +187,8 @@ locals {
 
   # Sign-ins of people and GitHub's tokens come in through other calls
   # (AssumeRoleWithSAML, AssumeRoleWithWebIdentity) and are not touched.
+  # A request without a sign-in is refused as well: AWS gives it the account
+  # "anonymous".
   nobody_from_outside = {
     Version = "2012-10-17"
     Statement = [
@@ -169,18 +213,30 @@ locals {
   }
 }
 
-resource "aws_organizations_policy" "always" {
-  name        = "academy-always"
-  description = "One region, a short list of services, no stored keys, no copy of the disk, the log stays on"
-  type        = "SERVICE_CONTROL_POLICY"
-  content     = jsonencode(local.always)
+locals {
+  from_the_first_day = {
+    always                  = { type = "SERVICE_CONTROL_POLICY", content = local.always, name = "academy-always", description = "One region, a short list of services, no stored keys, no copy of the disk, the log stays on" }
+    no_public_bucket        = { type = "S3_POLICY", content = local.no_public_bucket, name = "academy-no-public-bucket", description = "No bucket of the account can be public" }
+    only_our_github_callers = { type = "RESOURCE_CONTROL_POLICY", content = local.only_our_github_callers, name = "academy-github-callers", description = "GitHub's tokens: the packing job and the release, nobody else" }
+  }
+}
+
+resource "aws_organizations_policy" "first_day" {
+  for_each = local.from_the_first_day
+
+  name        = each.value.name
+  description = each.value.description
+  type        = each.value.type
+  content     = jsonencode(each.value.content)
   tags        = var.tags
 
   depends_on = [aws_organizations_organization.this]
 }
 
-resource "aws_organizations_policy_attachment" "always" {
-  policy_id = aws_organizations_policy.always.id
+resource "aws_organizations_policy_attachment" "first_day" {
+  for_each = local.from_the_first_day
+
+  policy_id = aws_organizations_policy.first_day[each.key].id
   target_id = aws_organizations_organizational_unit.academy.id
 }
 
@@ -201,4 +257,17 @@ resource "aws_organizations_policy_attachment" "switched" {
 
   policy_id = aws_organizations_policy.switched[each.key].id
   target_id = aws_organizations_organizational_unit.academy.id
+}
+
+# Every plan and every apply of this stack says so while a rule is off.
+check "every_guard_rail_is_on" {
+  assert {
+    condition     = var.backups_locked
+    error_message = "BACKUPS ARE NOT LOCKED: somebody who may change the account can delete them. Set backups_locked = true before a learner's data is on the server."
+  }
+
+  assert {
+    condition     = var.set_up_done
+    error_message = "THE SET-UP IS OPEN: the automatic admin role works and another account could be let in. Set set_up_done = true before a learner's data is on the server."
+  }
 }
