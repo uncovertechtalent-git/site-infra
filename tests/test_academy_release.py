@@ -105,6 +105,22 @@ class Release(unittest.TestCase):
         self.assertIn("other than files and folders", result.stderr)
         self.assertIsNone(self.live())
 
+    def test_a_link_in_a_large_package_is_refused(self):
+        source = self.bucket / f"src-{GOOD[:4]}"
+        (source / "0").mkdir(parents=True)
+        (source / "0/link").symlink_to("/etc/hostname")
+        for i in range(3000):
+            (source / f"file-with-a-rather-long-name-{i:05}").touch()
+        for name in ("server.js", "backup-db.js"):
+            (source / name).write_text("answers")
+        with tarfile.open(self.bucket / f"{GOOD}.tar.gz", "w:gz") as tar:
+            for path in sorted(source.rglob("*")):
+                tar.add(path, path.relative_to(source), recursive=False)
+        digest = hashlib.sha256((self.bucket / f"{GOOD}.tar.gz").read_bytes()).hexdigest()
+        (self.bucket / f"{GOOD}.sha256").write_text(digest + "\n")
+        self.assertIn("other than files and folders", self.release(GOOD).stderr)
+        self.assertIsNone(self.live())
+
     def test_only_a_full_commit_id_is_accepted(self):
         for bad in ("", "main", GOOD[:12], GOOD + ";id", "../" + GOOD[3:]):
             self.assertEqual(self.release(bad).returncode, 2, bad)

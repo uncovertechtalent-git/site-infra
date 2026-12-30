@@ -157,6 +157,14 @@ run "a_password_in_the_settings_is_refused" {
   expect_failures = [var.app_settings]
 }
 
+run "a_setting_cannot_redirect_the_backup" {
+  command = plan
+  variables {
+    app_settings = { BACKUP_BUCKET = "elsewhere" }
+  }
+  expect_failures = [var.app_settings]
+}
+
 run "older_than_thirty_days_is_refused" {
   command = plan
   variables {

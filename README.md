@@ -74,7 +74,7 @@ modules/
   log-reader-role/     read-only role of the stats job
   academy-server/      one small server for a Node app: network, roles, buckets, first-boot setup, release command
 live/
-  bootstrap/           state bucket, OIDC provider, every IAM role (operator only)
+  bootstrap/           state bucket, OIDC provider, the IAM roles of CI and the sites (operator only)
   shared/              log bucket
   machinebehavior.io/  the site, with the cutover switches
   chaintraveler.app/   the free offline web app: shell and daily timetable data, one domain_ready switch

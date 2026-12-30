@@ -23,7 +23,8 @@ case "$found" in
 esac
 
 mkdir -p "$root"
-grep -q " $root " /etc/fstab || echo "LABEL=academy $root ext4 defaults,nofail,nodev,nosuid 0 2" >> /etc/fstab
+# By the id of this very disk; a label could belong to another one as well.
+grep -q " $root " /etc/fstab || echo "UUID=$(blkid -p -s UUID -o value "$device") $root ext4 defaults,nofail,nodev,nosuid 0 2" >> /etc/fstab
 systemctl daemon-reload
 mountpoint -q "$root" || mount "$root"
 

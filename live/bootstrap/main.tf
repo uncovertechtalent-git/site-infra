@@ -1,5 +1,5 @@
-# Bootstrap: everything that other stacks and CI stand on, and every IAM
-# resource in this repository. Only the operator applies it, with the
+# Bootstrap: everything that other stacks and CI stand on, and the IAM of CI
+# and the sites (the academy stack brings the roles of its own server). Only the operator applies it, with the
 # long-lived credentials of the operator host (README, "Break-glass"); CI
 # plans it on pull requests and never applies it. The CI apply role has no
 # IAM permission at all, so nothing CI runs can widen its own access.

@@ -42,9 +42,10 @@ command_id=$(aws ssm send-command --document-name "$document" \
 for _ in $(seq 1 200); do
   sleep "$pause"
   states=$(aws ssm list-command-invocations --command-id "$command_id" \
-    --query 'CommandInvocations[].Status' --output text)
+    --query 'CommandInvocations[].Status' --output text | tr '\t' '\n' | sort -u | tr '\n' ' ')
+  states="${states% }"
   case "$states" in
-    "" | None | Pending | InProgress | Delayed) ;;
+    "" | None | *Pending* | *InProgress* | *Delayed*) ;;
     Success)
       echo "Version $COMMIT is live."
       echo "Version \`$COMMIT\` is live." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

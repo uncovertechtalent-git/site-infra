@@ -17,7 +17,8 @@ set +a
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
 
 root=/srv/academy
-as_app() { runuser -u academy -- "$@"; }
+# A terminal of its own: the app's commands never hold the terminal of root.
+as_app() { runuser --pty -u academy -- "$@"; }
 
 case "${1:-}" in
   mail-password)
@@ -42,7 +43,7 @@ case "${1:-}" in
     cd "$root/current" && as_app /usr/bin/node founder-second-factor.js setup
     ;;
   backup)
-    systemctl start academy-backup.service && echo "backup stored"
+    /usr/local/sbin/academy-backup
     ;;
   status)
     systemctl --no-pager --lines=0 status academy.service caddy.service academy-backup.timer || true

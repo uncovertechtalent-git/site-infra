@@ -22,7 +22,7 @@ healthy() {
   for _ in $(seq 1 "$tries"); do
     sleep 1
     # 503 with an old backup still means that the app and its database answer.
-    answer="$(curl --silent --max-time 5 --header "Host: $SITE_HOST" "http://127.0.0.1:$APP_PORT$HEALTH_PATH" || true)"
+    answer="$(curl --silent --max-time 1 --header "Host: $SITE_HOST" "http://127.0.0.1:$APP_PORT$HEALTH_PATH" || true)"
     [ "$(jq -r '.database // empty' <<<"$answer" 2>/dev/null)" = true ] && return 0
   done
   return 1
@@ -40,7 +40,8 @@ if [ ! -d "$releases/$commit" ]; then
   [ "$(sha256sum "$work/$commit.tar.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$work/$commit.sha256")" ] \
     || { echo "checksum does not match" >&2; exit 1; }
   # Files and folders only: no links, no devices.
-  if tar -tvzf "$work/$commit.tar.gz" | grep -qv '^[-d]'; then
+  tar -tvzf "$work/$commit.tar.gz" > "$work/list"
+  if grep -qv '^[-d]' "$work/list"; then
     echo "the package holds something other than files and folders" >&2; exit 1
   fi
   mkdir "$work/app"

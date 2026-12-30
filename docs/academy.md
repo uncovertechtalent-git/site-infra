@@ -28,7 +28,7 @@ No role can overwrite or delete in either bucket. The bucket policy refuses an u
 
 1. The app's main branch passes its tests. The packing job adds `packages/<commit>.tar.gz` and `packages/<commit>.sha256` to the package bucket.
 2. The owner starts the workflow "Academy release" with the commit id and approves it.
-3. The server fetches the package and compares the checksum, makes a backup, switches over, and asks the health address. If the new version does not answer within 30 seconds, the version before goes live again and the workflow fails.
+3. The server fetches the package and compares the checksum, makes a backup, switches over, and asks the health address. If the new version does not answer within a minute, the version before goes live again and the workflow fails.
 
 Switching back does not undo a change to the database. The backup from step 3 is for that.
 

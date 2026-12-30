@@ -39,6 +39,11 @@ variable "app_settings" {
   }
 
   validation {
+    condition     = alltrue([for k in keys(var.app_settings) : !can(regex("^(PATH|HOST|PORT|HOME|USER|SHELL|IFS|ENV|BASH_.*|LD_.*|AWS_.*|NODE_.*|ACADEMY_DATA_DIR|DATA_VOLUME_ID|PACKAGE_BUCKET|BACKUP_BUCKET|AGE_RECIPIENT|SITE_HOST|APP_PORT|HEALTH_PATH|REMOVED_FILE|BACKUP_TIME_FILE)$", k))])
+    error_message = "This name belongs to the server or its shell, not to the app."
+  }
+
+  validation {
     condition     = alltrue([for k in keys(var.app_settings) : !can(regex("(PASSWORD|SECRET|TOKEN)$", k))])
     error_message = "A secret does not belong in the settings. Name the file that holds it (..._FILE)."
   }

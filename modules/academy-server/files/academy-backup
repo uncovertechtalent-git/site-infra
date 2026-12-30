@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One backup: a clean copy made by the app's own command, checked, encrypted to
-# the owner's public key, and added to the backup bucket. The plain copy lives
-# in memory (/run) and is gone when this ends. The bucket takes new names only.
+# the owner's public key, and added to the backup bucket. The plain copy lies on
+# the data disk, next to the database it comes from, and is deleted at the end.
+# The bucket takes new names only.
 #
 #   academy-backup            the database, and the list of removed ids
 #   academy-backup removed    the list of removed ids only (runs when it changes)
@@ -14,13 +15,17 @@ set -a
 set +a
 
 root="${ACADEMY_ROOT:-/srv/academy}"
-run_dir="${ACADEMY_RUN_DIR:-/run}"
 data="$root/data"
 what="${1:-all}"
 stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)-$RANDOM"
 
 umask 077
-work="$(mktemp -d "$run_dir/academy-backup.XXXXXX")"
+exec 9>"$root/.backup.lock"
+flock -w 300 9 || { echo "another backup is running" >&2; exit 1; }
+install -d -m 0711 "$root/work"
+# Left over when the machine stopped in the middle of a backup.
+find "$root/work" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+work="$(mktemp -d "$root/work/backup.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 chown academy "$work"
 
