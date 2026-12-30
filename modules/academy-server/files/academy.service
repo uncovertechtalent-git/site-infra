@@ -1,0 +1,45 @@
+[Unit]
+Description=Academy
+After=network-online.target nftables.service
+Wants=network-online.target
+RequiresMountsFor=/srv/academy
+ConditionPathExists=/srv/academy/current/server.js
+
+[Service]
+User=academy
+Group=academy
+WorkingDirectory=/srv/academy/current
+EnvironmentFile=/etc/academy/app.env
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=600M
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/srv/academy/data
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The role of the server is out of reach (nftables says the same for every user but root).
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+
+[Install]
+WantedBy=multi-user.target

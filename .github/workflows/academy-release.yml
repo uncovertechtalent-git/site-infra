@@ -1,0 +1,48 @@
+name: Academy release
+
+# Puts one version of the Academy live. The owner starts it with a commit id of
+# the app's main branch and approves it in the academy-production environment.
+# Only then does the job get a one-hour AWS session, for a role that can run
+# one command on one server (modules/academy-server/release.tf). The server
+# fetches the package itself, backs up, switches, and switches back when the
+# new version does not answer (docs/academy.md).
+#
+# Environment secret: AWS_RELEASE_ROLE_ARN (no credential; the account id is in
+# it, and only secrets are masked in a step's env header).
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit id of the version (40 characters)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: academy-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release (academy-production environment)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: academy-production
+    permissions:
+      contents: read
+      id-token: write  # the OIDC token the release role trusts (environment claim)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the release command on the server
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+          AWS_REGION: eu-central-1
+          COMMIT: ${{ inputs.commit }}
+        run: scripts/ci/academy-release.sh

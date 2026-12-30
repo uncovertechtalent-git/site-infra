@@ -1,0 +1,43 @@
+# HTTPS for one name. Certificates come and renew by themselves.
+{
+	admin off
+	storage file_system /srv/academy/caddy
+	servers {
+		protocols h1 h2
+		# The name in the request has to be the name of the connection.
+		strict_sni_host on
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+	# No full address, no cookies, no browser details in any log.
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			request>remote_ip ip_mask 16 32
+			request>client_ip ip_mask 16 32
+			request>remote_port delete
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
+${host} {
+	log
+	request_body {
+		max_size 2MB
+	}
+	# Caddy sets X-Forwarded-For itself and drops what the visitor sent.
+	reverse_proxy 127.0.0.1:${port}
+	header -Server
+	header -Via
+}
+
+# Any other name gets no answer.
+http:// {
+	abort
+}

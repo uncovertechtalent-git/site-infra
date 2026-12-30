@@ -1,0 +1,17 @@
+[Unit]
+Description=Academy: encrypted backup
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/srv/academy
+ConditionPathExists=/srv/academy/data/academy.db
+StartLimitIntervalSec=6h
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/academy-backup
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=10min
+ProtectHome=yes
+PrivateTmp=yes

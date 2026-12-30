@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The operator's commands on the server. Nothing secret is taken from the
+# command line, so nothing secret lands in the shell history.
+#
+#   sudo academy mail-password    type the mailbox password (not shown)
+#   sudo academy founder          make the founder account
+#   sudo academy second-factor    set up the founder's second factor
+#   sudo academy backup           make a backup now
+#   sudo academy status           what runs, which version, last backup
+set -euo pipefail
+# shellcheck source=/dev/null
+. /etc/academy/server.env
+set -a
+# shellcheck source=/dev/null
+. /etc/academy/app.env
+set +a
+[ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
+
+root=/srv/academy
+as_app() { runuser -u academy -- "$@"; }
+
+case "${1:-}" in
+  mail-password)
+    read -r -s -p "Mailbox password: " one; echo
+    read -r -s -p "Once more: " two; echo
+    [ -n "$one" ] || { echo "empty, nothing changed" >&2; exit 1; }
+    [ "$one" = "$two" ] || { echo "the two are different, nothing changed" >&2; exit 1; }
+    umask 077
+    printf '%s' "$one" > "$root/secrets/.mail-password.new"
+    unset one two
+    chown academy:academy "$root/secrets/.mail-password.new"
+    mv -T "$root/secrets/.mail-password.new" "$root/secrets/mail-password"
+    systemctl try-restart academy.service
+    echo "saved"
+    ;;
+  founder)
+    read -r -p "Name: " name
+    read -r -p "Mail address: " mail
+    cd "$root/current" && as_app /usr/bin/node create-founder.js "$name" "$mail"
+    ;;
+  second-factor)
+    cd "$root/current" && as_app /usr/bin/node founder-second-factor.js setup
+    ;;
+  backup)
+    systemctl start academy-backup.service && echo "backup stored"
+    ;;
+  status)
+    systemctl --no-pager --lines=0 status academy.service caddy.service academy-backup.timer || true
+    echo "version: $(basename "$(readlink "$root/current" 2>/dev/null || echo none)")"
+    echo "last backup: $(cat "$root/data/$BACKUP_TIME_FILE" 2>/dev/null || echo none)"
+    ;;
+  *)
+    sed -n '5,9p' "$0" | sed 's/^#   //'
+    exit 2
+    ;;
+esac

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# One backup: a clean copy made by the app's own command, checked, encrypted to
+# the owner's public key, and added to the backup bucket. The plain copy lives
+# in memory (/run) and is gone when this ends. The bucket takes new names only.
+#
+#   academy-backup            the database, and the list of removed ids
+#   academy-backup removed    the list of removed ids only (runs when it changes)
+set -euo pipefail
+# shellcheck source=/dev/null
+. /etc/academy/server.env
+set -a
+# shellcheck source=/dev/null
+. /etc/academy/app.env
+set +a
+
+root="${ACADEMY_ROOT:-/srv/academy}"
+run_dir="${ACADEMY_RUN_DIR:-/run}"
+data="$root/data"
+what="${1:-all}"
+stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)-$RANDOM"
+
+umask 077
+work="$(mktemp -d "$run_dir/academy-backup.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+chown academy "$work"
+
+as_app() { ACADEMY_DATA_DIR="$data" runuser -u academy -- "$@"; }
+
+store() { # plain file, name in the bucket
+  age --encrypt --recipient "$AGE_RECIPIENT" --output "$1.age" "$1"
+  [ "$(head -c 21 "$1.age")" = "age-encryption.org/v1" ] || { echo "encryption failed" >&2; exit 1; }
+  aws s3api put-object --region "$AWS_REGION" --bucket "$BACKUP_BUCKET" --key "$2" --body "$1.age" \
+    --if-none-match '*' --checksum-algorithm SHA256 >/dev/null
+}
+
+if [ -s "$data/$REMOVED_FILE" ]; then
+  cp "$data/$REMOVED_FILE" "$work/removed"
+  store "$work/removed" "removed/$stamp.age"
+fi
+[ "$what" = removed ] && exit 0
+
+[ -f "$data/academy.db" ] || { echo "no database" >&2; exit 1; }
+as_app /usr/bin/node "$root/current/backup-db.js" "$work/academy.db" >/dev/null
+as_app /usr/bin/node -e '
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(process.argv[1], { readOnly: true });
+  const row = db.prepare("PRAGMA integrity_check").get();
+  if (row.integrity_check !== "ok") { console.error("the copy is damaged"); process.exit(1); }
+' "$work/academy.db"
+store "$work/academy.db" "database/$stamp.db.age"
+
+# The app reads this time for its health address. It is written only when the
+# encrypted copy has arrived in the bucket.
+date -u +%Y-%m-%dT%H:%M:%SZ > "$work/last"
+install -m 0600 -o academy -g academy "$work/last" "$data/.$BACKUP_TIME_FILE.new"
+mv -T "$data/.$BACKUP_TIME_FILE.new" "$data/$BACKUP_TIME_FILE"
+echo "backup stored"

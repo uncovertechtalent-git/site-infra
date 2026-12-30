@@ -1,0 +1,14 @@
+// Security updates of Ubuntu are on by default. This adds the package sources
+// of Node and Caddy, and a restart of the machine at night when it needs one.
+Unattended-Upgrade::Origins-Pattern {
+  "site=deb.nodesource.com";
+  "site=dl.cloudsmith.io";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "02:30";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+// Our own settings files stay when a package brings a new one.
+Dpkg::Options { "--force-confdef"; "--force-confold"; };
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

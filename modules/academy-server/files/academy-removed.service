@@ -1,0 +1,9 @@
+[Unit]
+Description=Academy: store the list of removed ids
+RequiresMountsFor=/srv/academy
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/academy-backup removed
+ProtectHome=yes
+PrivateTmp=yes
