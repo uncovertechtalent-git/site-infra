@@ -72,7 +72,7 @@ Nothing typed in a window is recorded: a password or the second factor would end
 
 ## Accounts
 
-The Academy has an AWS account of its own, inside an organisation whose top account holds no workload.
+The Academy has an AWS account of its own, inside an organisation whose top account holds no workload. The reasons are in [ADR-0003](adr/0003-an-account-of-its-own-for-the-academy.md).
 
 | Account | Holds | Stacks |
 |---|---|---|
