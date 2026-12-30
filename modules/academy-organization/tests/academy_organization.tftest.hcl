@@ -42,15 +42,16 @@ variables {
   log_bucket_name       = "example-log"
   change_user           = "owner"
   read_user             = "desk"
-  server_is_built       = false
+  backups_locked        = false
+  set_up_done           = false
 }
 
 run "guard_rails_from_the_first_day" {
   command = apply
 
   assert {
-    condition     = toset([for s in local.always.Statement : s.Sid]) == toset(["OneRegion", "TheLogStaysOn", "NoStoredKeys", "NoCopyOfTheDisk", "StaysInTheOrganisation"]) && alltrue([for s in local.always.Statement : s.Effect == "Deny" && s.Resource == "*"])
-    error_message = "Five rules, all of them deny, for everything."
+    condition     = toset([for s in local.always.Statement : s.Sid]) == toset(["OneRegion", "TheLogStaysOn", "OnlyTheseServices", "NoStoredKeys", "NoCopyOfTheDisk", "NoSideDoorToABucket", "StaysInTheOrganisation"]) && alltrue([for s in local.always.Statement : s.Effect == "Deny" && s.Resource == "*"])
+    error_message = "All of them deny, for everything."
   }
 
   assert {
@@ -64,12 +65,25 @@ run "guard_rails_from_the_first_day" {
   }
 
   assert {
-    condition     = length(setsubtract(["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile"], one([for s in local.always.Statement : s if s.Sid == "NoStoredKeys"]).Action)) == 0
+    condition     = toset(one([for s in local.always.Statement : s if s.Sid == "OnlyTheseServices"]).NotAction) == toset(concat(local.outside_the_region, local.in_the_region)) && !contains(local.in_the_region, "*")
+    error_message = "A list of services, without a wildcard for all."
+  }
+
+  assert {
+    condition = !anytrue([
+      for a in concat(local.outside_the_region, local.in_the_region) :
+      contains(["backup", "cognito-identity", "datasync", "dlm", "drs", "ebs", "ec2-instance-connect", "guardduty", "inspector2", "iot", "lambda", "mgn", "ram", "rolesanywhere"], split(":", a)[0])
+    ])
+    error_message = "No service that copies a disk with a role of its own, hands out access, or runs code."
+  }
+
+  assert {
+    condition     = length(setsubtract(["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateSAMLProvider"], one([for s in local.always.Statement : s if s.Sid == "NoStoredKeys"]).Action)) == 0
     error_message = "No user, no key, no password."
   }
 
   assert {
-    condition     = length(setsubtract(["ec2:CreateSnapshot", "ec2:CreateSnapshots", "ec2:CopySnapshot", "ec2:CopyVolumes", "ec2:CreateImage", "ec2:CopyImage", "ec2:ExportImage", "ec2:CreateInstanceExportTask", "ec2:CreateStoreImageTask", "ebs:StartSnapshot"], one([for s in local.always.Statement : s if s.Sid == "NoCopyOfTheDisk"]).Action)) == 0
+    condition     = length(setsubtract(["ec2:CreateSnapshot", "ec2:CreateSnapshots", "ec2:CopySnapshot", "ec2:CopyVolumes", "ec2:CreateImage", "ec2:CopyImage", "ec2:ExportImage", "ec2:CreateInstanceExportTask", "ec2:CreateStoreImageTask"], one([for s in local.always.Statement : s if s.Sid == "NoCopyOfTheDisk"]).Action)) == 0
     error_message = "Every way to copy the disk is closed."
   }
 
@@ -79,13 +93,13 @@ run "guard_rails_from_the_first_day" {
   }
 
   assert {
-    condition     = length(jsonencode(local.always)) < 10240 && length(jsonencode(local.after_first_apply)) < 10240
-    error_message = "AWS accepts 10,240 characters for one policy."
+    condition     = alltrue([for p in concat([local.always], [for s in values(local.switched) : s.content]) : length(jsonencode(p)) < 5120])
+    error_message = "Short enough for every kind of policy."
   }
 
   assert {
-    condition     = length(aws_organizations_policy_attachment.after_first_apply) == 0
-    error_message = "The backup rules wait for the first apply of the server."
+    condition     = length(aws_organizations_policy_attachment.switched) == 0
+    error_message = "The other rules wait for their switch."
   }
 }
 
@@ -93,27 +107,50 @@ run "backups_are_locked_after_the_first_apply" {
   command = apply
 
   variables {
-    server_is_built = true
+    backups_locked = true
   }
 
   assert {
-    condition     = length(aws_organizations_policy_attachment.after_first_apply) == 1
-    error_message = "Attached."
+    condition     = keys(aws_organizations_policy_attachment.switched) == ["backups_locked"]
+    error_message = "This rule and no other."
   }
 
   assert {
-    condition     = length(setsubtract(["s3:DeleteBucket", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock"], one([for s in local.after_first_apply.Statement : s if s.Sid == "BackupsStay"]).Action)) == 0
+    condition     = length(setsubtract(["s3:DeleteBucket", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock"], one(local.backups_locked.Statement).Action)) == 0
     error_message = "No file goes and no rule changes."
   }
 
   assert {
-    condition     = toset(one([for s in local.after_first_apply.Statement : s if s.Sid == "BackupsStay"]).Resource) == toset(["arn:aws:s3:::example-backups", "arn:aws:s3:::example-backups/*"])
+    condition     = toset(one(local.backups_locked.Statement).Resource) == toset(["arn:aws:s3:::example-backups", "arn:aws:s3:::example-backups/*"])
     error_message = "The bucket and everything in it, no other bucket."
+  }
+}
+
+run "after_the_set_up_nobody_comes_in_from_outside" {
+  command = apply
+
+  variables {
+    set_up_done = true
   }
 
   assert {
-    condition     = one([for s in local.after_first_apply.Statement : s if s.Sid == "TheAutomaticRoleDoesNothing"]).Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/OrganizationAccountAccessRole"
+    condition     = keys(aws_organizations_policy_attachment.switched) == ["nobody_from_outside", "set_up_done"]
+    error_message = "Independent of the backup rule: opening the bucket rules does not open the account."
+  }
+
+  assert {
+    condition     = one([for s in local.set_up_done.Statement : s if s.Sid == "TheAutomaticRoleDoesNothing"]).Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/OrganizationAccountAccessRole"
     error_message = "The automatic admin role is shut."
+  }
+
+  assert {
+    condition     = one(local.nobody_from_outside.Statement).Condition.StringNotEqualsIfExists["aws:PrincipalAccount"] == "222222222222" && contains(one(local.nobody_from_outside.Statement).Action, "sts:AssumeRole")
+    error_message = "Only principals of this account take over a role in it."
+  }
+
+  assert {
+    condition     = aws_organizations_policy.switched["nobody_from_outside"].type == "RESOURCE_CONTROL_POLICY"
+    error_message = "The kind of policy that binds callers from outside."
   }
 }
 
@@ -133,7 +170,7 @@ run "two_sign_ins" {
   assert {
     condition = anytrue([
       for s in jsondecode(aws_ssoadmin_permission_set_inline_policy.read.inline_policy).Statement :
-      s.Effect == "Deny" && contains(s.Action, "s3:GetObject") && s.Resource == "arn:aws:s3:::example-backups/*"
+      s.Effect == "Deny" && contains(flatten([s.Action]), "s3:GetObject") && s.Resource == "arn:aws:s3:::example-backups/*"
     ])
     error_message = "The reading sign-in is refused every backup file."
   }
@@ -141,7 +178,7 @@ run "two_sign_ins" {
   assert {
     condition = alltrue(flatten([
       for s in jsondecode(aws_ssoadmin_permission_set_inline_policy.read.inline_policy).Statement :
-      [for a in s.Action : can(regex(":(Get|List|Describe)", a))]
+      [for a in flatten([s.Action]) : can(regex(":(Get|List|Describe)", a))]
     ]))
     error_message = "It reads."
   }

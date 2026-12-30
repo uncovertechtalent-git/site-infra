@@ -60,8 +60,14 @@ variable "read_user" {
   type        = string
 }
 
-variable "server_is_built" {
+variable "backups_locked" {
   description = "Set to true after the first apply of the academy stack."
+  type        = bool
+  default     = false
+}
+
+variable "set_up_done" {
+  description = "Set to true once both sign-ins work. It stays true."
   type        = bool
   default     = false
 }

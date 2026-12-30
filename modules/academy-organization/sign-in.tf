@@ -65,10 +65,17 @@ resource "aws_ssoadmin_permission_set_inline_policy" "read" {
         Resource = ["arn:${local.partition}:s3:::${var.state_bucket_name}", "arn:${local.partition}:s3:::${var.state_bucket_name}/*"]
       },
       {
-        Sid      = "ImageAndDocuments"
+        Sid      = "Documents"
         Effect   = "Allow"
-        Action   = ["ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument", "ssm:GetParameter", "ssm:ListTagsForResource"]
+        Action   = ["ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument", "ssm:ListTagsForResource"]
         Resource = "*"
+      },
+      {
+        # AWS's public list of images, no parameter of this account.
+        Sid      = "NumberOfTheImage"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:${local.partition}:ssm:${local.region}::parameter/aws/service/canonical/*"
       },
       {
         # Listing stays possible: the monthly check looks for files that are too old.

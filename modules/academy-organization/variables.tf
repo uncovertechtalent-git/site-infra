@@ -49,8 +49,13 @@ variable "read_user" {
   }
 }
 
-variable "server_is_built" {
-  description = "True after the first apply of the server: locks the backup bucket and shuts the automatic admin role."
+variable "backups_locked" {
+  description = "True after the first apply of the server: nobody deletes a backup or changes the rules of its bucket."
+  type        = bool
+}
+
+variable "set_up_done" {
+  description = "True once the sign-ins work: shuts the automatic admin role and every way in from another account. It stays true."
   type        = bool
 }
 

@@ -1,6 +1,7 @@
 # The top account of the organisation: the Academy's account, its guard rails,
 # the log of sign-ins and changes, and the sign-ins. Applied by the operator in
-# a sign-in that the owner approves, never from the operator host. CI validates
+# a sign-in that the owner approves, never from the operator host (scripts/tf.sh
+# refuses it there). CI validates
 # and tests it and never plans it. Runbook: docs/academy.md, "Accounts".
 
 # The organisation is made once in the console. From then on it is managed here.
@@ -19,5 +20,6 @@ module "academy" {
   log_bucket_name       = var.log_bucket_name
   change_user           = var.change_user
   read_user             = var.read_user
-  server_is_built       = var.server_is_built
+  backups_locked        = var.backups_locked
+  set_up_done           = var.set_up_done
 }

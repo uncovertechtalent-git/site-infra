@@ -3,7 +3,7 @@
 # workload lives in this account.
 #
 #   main.tf          the organisation (made in the console, imported) and the account
-#   guard-rails.tf   service control policies for the Academy's account
+#   guard-rails.tf   what nobody can do in the Academy's account, or to it from outside
 #   log.tf           one CloudTrail trail for every account, in a bucket here
 #   sign-in.tf       IAM Identity Center: the two sign-ins of the Academy's account
 
@@ -19,7 +19,7 @@ locals {
 
 resource "aws_organizations_organization" "this" {
   feature_set          = "ALL"
-  enabled_policy_types = ["SERVICE_CONTROL_POLICY"]
+  enabled_policy_types = ["RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   aws_service_access_principals = [
     "cloudtrail.amazonaws.com",
     "iam.amazonaws.com",

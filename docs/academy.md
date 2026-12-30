@@ -79,11 +79,11 @@ The Academy has an AWS account of its own, inside an organisation whose top acco
 | Top account | the organisation, the guard rails, the log of sign-ins and changes, the access rights | `live/organization` |
 | Academy | the server, its packages, its backups | `live/academy-base`, then `live/academy` |
 
-No role of CI exists in these accounts. CI validates and tests the three stacks and never plans them.
+No role of the Terraform pipeline exists in these accounts. CI validates and tests the three stacks and never plans them. GitHub is trusted for two things only, the packing job and the release (see "Roles").
 
 ### Who signs in
 
-Through AWS IAM Identity Center, with a passkey. There are no users, no access keys, and no root password in the Academy's account.
+Through AWS IAM Identity Center, with a passkey. There are no users, no access keys, and no root password in the Academy's account. The profile for changes is signed in to only when the owner approves it, and signed out afterwards.
 
 | Sign-in | May |
 |---|---|
@@ -94,17 +94,18 @@ The rights end after an hour. The sign-in behind them is set to an hour too (Ide
 
 ### Guard rails
 
-Service control policies on the Academy's account. They bind its administrator and its root user as well. Only the top account can lift them. AWS's own service-linked roles are not bound.
+Policies of the organisation on the Academy's account. They bind its administrator and its root user as well. Only the top account can lift them. AWS's own service-linked roles are not bound, which is why the account may use only a short list of services.
 
 | Rule | From |
 |---|---|
 | One region, apart from the services that AWS runs for all regions | the first day |
+| Only the services that the server needs | the first day |
 | No user, no access key, no password | the first day |
 | No copy of the disk: no snapshot, no image, no copied volume, no export | the first day |
 | The log of sign-ins and changes stays on | the first day |
 | The account stays in the organisation | the first day |
-| Nobody deletes a backup file or changes the rules of the backup bucket | the first apply of the server |
-| The admin role that AWS makes by itself does nothing | the first apply of the server |
+| Nobody deletes a backup file or changes the rules of the backup bucket | the first apply of the server (`backups_locked`) |
+| The admin role that AWS makes by itself does nothing, and no other account takes over a role or reads a bucket | the end of the set-up (`set_up_done`), and it stays on |
 
 The log records sign-ins and changes for a year. Reading a single file and typing in a window on the server are not in it.
 
@@ -112,26 +113,46 @@ A backup file can therefore not be deleted early from within the account. The ow
 
 ## Apply
 
-Settings are in the operator's configuration folder (`live/<stack>/variables.tf` lists them). Each of the three stacks needs three files there: `<stack>.tfvars`, `<stack>.backend.hcl` with its own state bucket, and `<stack>.profile` with the name of its sign-in. `scripts/tf.sh` refuses to run them without. The top account is never signed in to from the operator host.
+Each of the three stacks needs four files in the operator's configuration folder:
+
+| File | Holds |
+|---|---|
+| `<stack>.tfvars` | its variables (`live/<stack>/variables.tf` lists them) |
+| `<stack>.backend.hcl` | its state bucket |
+| `<stack>.plan.profile` | name of the AWS profile that reads |
+| `<stack>.apply.profile` | name of the AWS profile that changes, approved by the owner |
+
+`scripts/tf.sh` refuses to run without them, ignores keys in the environment, and checks the account number before it touches a state. It refuses `organization` on the operator host: the top account is signed in to from another machine.
 
 The GitHub environment `academy-production`, with its required reviewer and limited to `main`, exists before the first apply of the server, because the release role trusts it by name.
 
 The first time, in this order:
 
-1. **By hand in the top account:** create the organisation in the console, switch on Identity Center in the region of the server, make the users.
-2. **`live/organization`,** with `server_is_built = false`. Its state bucket is made by hand first: private, versioned, encrypted.
-3. **Try each guard rail** in the Academy's account: another region, an access key, a snapshot, the log.
-4. **`live/academy-base`.** Its bucket holds its own state, so the first run uses local state, the same way as the bootstrap stack (README, "Bootstrap").
-5. **`live/academy`.**
-6. **`live/organization` again,** with `server_is_built = true`. Try to delete a backup file and to change the expiry.
-7. **Delete the automatic admin role,** set `automatic_role_exists = false`, and apply `live/academy-base`.
+1. **By hand in the top account.** Create the organisation in the console. Switch on Identity Center in the region of the server. In its settings: a second factor at every sign-in, passkeys and security keys only, session duration one hour. Make three users: one for the top account, with full rights for one hour, and the two of the Academy's account.
+2. **`live/organization`,** with both switches off. Its state bucket is made by hand first: private, versioned, encrypted. The plan must not take away a trusted service that the console switched on; add it to the list in the module if it does.
+3. **`live/academy-base`,** through the automatic admin role. Its bucket holds its own state, so the first run uses local state:
+
+   ```bash
+   export AWS_PROFILE=<profile of the automatic role>
+   conf=~/.config/site-infra
+   cd live/academy-base
+   printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+   terraform init && terraform apply -var-file=$conf/academy-base.tfvars
+   rm backend_override.tf
+   terraform init -migrate-state -backend-config=$conf/academy-base.backend.hcl
+   ```
+
+4. **Try both sign-ins,** then `live/organization` with `set_up_done = true`. Delete the automatic admin role, set `automatic_role_exists = false`, and apply `live/academy-base`.
+5. **Try each guard rail** in the Academy's account: another region, another service, an access key, a snapshot, the log, a role that trusts another account.
+6. **`live/academy`,** the server.
+7. **`live/organization`** with `backups_locked = true`. Try to delete a backup file and to change the expiry.
 
 ```bash
 scripts/tf.sh academy plan
 scripts/tf.sh academy apply
 ```
 
-A change to the rules of the backup bucket goes through the top account: `server_is_built = false`, the change, then `true` again.
+A change to the rules of the backup bucket goes through the top account: `backups_locked = false`, the change, then `true` again. The other rules stay on meanwhile.
 
 A change to the setup or to a setting builds the machine again: the plan shows one instance replaced and the data disk kept. The address stays the same. The site is away for a few minutes, and the version that ran before starts by itself.
 
